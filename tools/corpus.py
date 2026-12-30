@@ -86,7 +86,12 @@ def on_page(im, dpi, share, r):
     return page.rotate(r.uniform(-0.8, 0.8), resample=Image.BICUBIC, fillcolor="white")
 
 
-VARIANTS = dict(rotate_small=rotate_small, turned=turned, small=small, compressed=compressed, grey=grey, faded=faded, photo=photo,
+def cropped(im, r):
+    """A screenshot cut off above the QR code, so the reference must be read from the print alone."""
+    return im.crop((0, 0, im.width, round(im.height * r.uniform(0.71, 0.73)))), 88
+
+
+VARIANTS = dict(cropped=cropped, rotate_small=rotate_small, turned=turned, small=small, compressed=compressed, grey=grey, faded=faded, photo=photo,
                 scan200=lambda im, r: (on_page(im, 200, r.uniform(0.8, 0.92), r), "pdf200"), scan110=lambda im, r: (on_page(im, 110, r.uniform(0.86, 0.95), r), "pdf110"))
 
 

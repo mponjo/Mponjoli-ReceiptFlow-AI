@@ -262,6 +262,8 @@ def find_duplicates(rid):
                 why.append("same_number_amount")
             if r["date"] and r["date"] == o["date"] and norm(r["vendor"])[:8] and norm(r["vendor"])[:8] == norm(o["vendor"])[:8]:
                 why.append("same_vendor_date_amount")
+        elif not (r["amount"] and o["amount"]) and len(norm(r["receipt_no"])) >= 3 and norm(r["receipt_no"]) == norm(o["receipt_no"]) and r["date"] and r["date"] == o["date"]:
+            why.append("same_number_date")           # one total is still blank, the rest already matches
         if why:
             current[tuple(sorted((rid, o["id"])))] = why
     for d in db.q("SELECT * FROM duplicates WHERE decision='open' AND (a=? OR b=?)", rid, rid):

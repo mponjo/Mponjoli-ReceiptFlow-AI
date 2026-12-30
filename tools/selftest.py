@@ -39,7 +39,7 @@ while any(x["status"] in ("queued", "processing") for x in get()["receipts"]) an
     time.sleep(1)
 D = get()
 by = {(x["source_name"], x["page"]): x for x in D["receipts"]}
-print(f"\nMponjoli ReceiptFlow AI v2.0 self-test, seed {SEED}, {len(by)} pages read in {time.time() - t0:.0f} s\n")
+print(f"\nMponjoli ReceiptFlow AI v2.1 self-test, seed {SEED}, {len(by)} pages read in {time.time() - t0:.0f} s\n")
 ask("Images and PDFs upload and every page is read", all(x["status"] in ("review", "blank") for x in by.values()) and len(by) == 10)
 ask("Unsupported files are refused", r["added"] == 0 and r["failed"])
 ask("Blank page is recognised", by[("04_scans.pdf", 2)]["status"] == "blank")
@@ -68,7 +68,7 @@ ask("Duplicates are kept, not deleted", len(get()["receipts"]) == 10 and sum(x["
 s = by[("07_total_scratched.jpg", 1)]["id"]
 ask("A blank total cannot be approved", post(f"/api/receipts/{s}/approve", confirmed=True).json["error"] == "missing_amount")
 ask("Approval needs a name", c.post(f"/api/receipts/{s}/approve", json={}, headers=H).json["error"] == "user_required")
-bad = post(f"/api/receipts/{fuel}/approve", fields={"vat": "1,000"})
+bad = post(f"/api/receipts/{fuel}/approve", fields={"amount": "118,000", "subtotal": "100,000", "vat": "1,000"})      # typed, so the rule is tested and not the reading
 ask("Figures that do not add up need an explicit confirmation", bad.status_code == 409 and bad.json["error"] == "confirm_needed")
 post(f"/api/receipts/{fuel}/reject"); post(f"/api/receipts/{fuel}/reopen")
 expected = 0

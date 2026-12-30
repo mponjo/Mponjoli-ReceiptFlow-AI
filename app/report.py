@@ -12,7 +12,7 @@ T = {
                reviewed="Reviewed by", approved="Approved by", date="Report date", no="No.", d="Date", vendor="Vendor", rno="Receipt No.",
                desc="Description", amt="Amount (TZS)", total="GRAND TOTAL", bycat="Summary by category", cat="Category", count="Receipts",
                none="Uncategorised", attach="RECEIPT", page="Page", of="of", sign="Signature", ref="Report check code", source="File",
-               title_tx="FUNDS TRANSFER REPORT", payer="Sent from", span="Transactions between", count_tx="Number of transactions", when="Date and time",
+               title_tx="FUNDS TRANSFER REPORT", payer="Sender", span="Transactions between", count_tx="Number of transactions", when="Date and time",
                payee="Recipient", payee_mixed="Vendor / Recipient", purpose="Purpose of transaction", refno="Payment reference", status="Status",
                bystatus="Summary by transaction status", bypayee="Summary by recipient", bypurpose="Summary by purpose", n_tx="Count", unknown="Not stated",
                warn="NOTE: {n} of {all} transactions, worth TZS {amt}, carry a slip that says \"{st}\". Those slips do not prove that the payment was completed. Confirm them on the bank statement."),
@@ -20,7 +20,7 @@ T = {
                reviewed="Imekaguliwa na", approved="Imeidhinishwa na", date="Tarehe ya ripoti", no="Na.", d="Tarehe", vendor="Muuzaji", rno="Namba ya risiti",
                desc="Maelezo", amt="Kiasi (TZS)", total="JUMLA KUU", bycat="Muhtasari kwa aina", cat="Aina", count="Risiti",
                none="Bila aina", attach="RISITI", page="Ukurasa", of="kati ya", sign="Sahihi", ref="Namba ya uhakiki", source="Faili",
-               title_tx="RIPOTI YA UHAMISHO WA FEDHA", payer="Fedha zimetoka kwa", span="Miamala kati ya", count_tx="Idadi ya miamala", when="Tarehe na saa",
+               title_tx="RIPOTI YA UHAMISHO WA FEDHA", payer="Mtumaji", span="Miamala kati ya", count_tx="Idadi ya miamala", when="Tarehe na saa",
                payee="Mpokeaji", payee_mixed="Muuzaji / Mpokeaji", purpose="Lengo la muamala", refno="Namba ya kumbukumbu", status="Hali ya muamala",
                bystatus="Muhtasari kwa hali ya muamala", bypayee="Muhtasari kwa mpokeaji", bypurpose="Muhtasari kwa lengo la muamala", n_tx="Idadi", unknown="Haijatajwa",
                warn="ZINGATIA: Miamala {n} kati ya {all}, yenye jumla ya TZS {amt}, ina risiti zinazosema \"{st}\". Risiti hizo hazithibitishi kwamba malipo yalikamilika. Yathibitishe kwenye taarifa ya benki (bank statement)."),
@@ -70,6 +70,8 @@ def dataset(project_id, lang="en"):
             cells = [str(i), day, r["vendor"], r["receipt_no"] or "-", r["description"] or "-", money(r["amount"])]
         cap = [f"{day}{' ' + r['txn_time'] if r['txn_time'] else ''}  |  {r['vendor'][:60]}  |  TZS {money(r['amount'])}"]
         if r["kind"] == "transfer":
+            cap = [f"{day}{' ' + r['txn_time'] if r['txn_time'] else ''}  |  TZS {money(r['amount'])}",
+                   f"{t['payer']}: {r['payer'] or '-'}  |  {t['payee']}: {' '.join(filter(None, (r['vendor'], r['account'])))}"]
             cap.append(f"{t['purpose']}: {r['description'] or '-'}  |  {t['refno']}: {r['receipt_no'] or '-'}")
             cap.append(f"{t['status']}: {r['txn_status'] or '-'}")
         rows.append(dict(n=str(i), id=r["id"], cells=cells, caption=cap, image=r["image_path"], source=r["source_name"], page=r["page"]))
@@ -132,7 +134,7 @@ def make_pdf(d, path):
     white = ParagraphStyle("w", parent=bold, textColor=colors.white)
     wright = ParagraphStyle("wr", parent=white, alignment=TA_RIGHT)
     cell, cellr, cellw, cellwr = (ParagraphStyle(st.name + "c", parent=st, fontSize=d["size"], leading=d["size"] + 3) for st in (base, right, white, wright))
-    note = ParagraphStyle("n", parent=base, backColor=colors.HexColor("#FDF0D8"), textColor=colors.HexColor("#5D3900"), borderPadding=6, leading=13)
+    note = ParagraphStyle("n", parent=base, backColor=colors.HexColor("#FDF0D8"), textColor=colors.HexColor("#5D3900"), borderPadding=6, leading=13, leftIndent=6, rightIndent=6)
     h1 = ParagraphStyle("h1", parent=bold, fontSize=19, leading=24, textColor=navy)
     h2 = ParagraphStyle("h2", parent=bold, fontSize=12, leading=16, textColor=navy)
 
@@ -179,9 +181,11 @@ def make_pdf(d, path):
     for title, name, vals in d["groups"]:
         ct = Table([[P(name, bold), P(t["count"] if big else t["n_tx"], rbold), P(t["amt"], rbold)]] + [[P(a), P(b, right), P(c, right)] for a, b, c in vals],
                    colWidths=[(6 if big else 9) * cm, 2.5 * cm, 4 * cm], hAlign="LEFT")
+        if not big:
+            ct.setStyle(TableStyle([("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
         ct.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.5, line), ("BACKGROUND", (0, 0), (-1, 0), soft)]))
-        story.append(KeepTogether([P(title, h2), Spacer(1, 4), ct, Spacer(1, 16)]))
-    st = Table([[P(k, bold), P(v or ""), P(t["sign"] + ": ____________________")] for k, v in d["sign"]], colWidths=[3.8 * cm, 5.2 * cm, W - 9 * cm], rowHeights=[26] * 3)
+        story.append(KeepTogether([P(title, h2), Spacer(1, 3), ct, Spacer(1, 10 if d["notes"] or not big else 16)]))
+    st = Table([[P(k, bold), P(v or ""), P(t["sign"] + ": ____________________")] for k, v in d["sign"]], colWidths=[3.8 * cm, 5.2 * cm, W - 9 * cm], rowHeights=[26 if big else 22] * 3)
     st.setStyle(TableStyle([("LEFTPADDING", (0, 0), (0, -1), 0), ("VALIGN", (0, 0), (-1, -1), "BOTTOM")]))
     story.append(KeepTogether([st]))
     for r in d["rows"]:

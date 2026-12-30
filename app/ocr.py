@@ -6,11 +6,12 @@ is offered to the reviewer as a suggestion, never as a value.
 """
 import os, re, shutil
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
 from pathlib import Path
 
-os.environ.setdefault("OMP_THREAD_LIMIT", "2")
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")       # several readings run side by side instead
 import cv2
 import numpy as np
 import pytesseract
@@ -69,6 +70,9 @@ def phash(img):
 
 def upright(img):
     """Fix pages photographed sideways or upside down: keep the direction in which real words can be read."""
+    turn = transfer.quarter_turn(img)              # a QR code shows which way is up, faster and surer than reading words
+    if turn is not None:
+        return img.rotate(turn, expand=True) if turn else img
     small = img.convert("L")
     small.thumbnail((1500, 1500), Image.LANCZOS)
 
@@ -101,24 +105,23 @@ def deskew(gray):
 
 
 def variants(img):
+    """Five versions of the picture with the page layout setting for each. Chosen by measurement (see testing/reports)."""
     g = np.asarray(img.convert("L"))
     if g.shape[1] < 1000:
         f = min(3.0, 1100 / g.shape[1])
         g = cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
     g = deskew(g)
-    # flatten shadows: divide by the local paper brightness
-    bg = cv2.medianBlur(cv2.dilate(g, np.ones((15, 15), np.uint8)), 31)
-    flat = cv2.divide(g, bg, scale=255)
-    soft = cv2.GaussianBlur(flat, (3, 3), 0)
-    bw = cv2.threshold(soft, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
-    return [(g, 4), (soft, 6), (bw, 4)]
+    flat = transfer.flatten(Image.fromarray(g))                 # shadows and fading removed
+    size = lambda a, k: cv2.resize(a, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC if k > 1 else cv2.INTER_AREA)
+    return [(g, 4), (flat, 6), (size(flat, 0.75), 6), (size(cv2.GaussianBlur(flat, (3, 3), 0), 1.4), 6), (size(cv2.GaussianBlur(flat, (0, 0), 1.6), 0.7), 6)]
 
 
-def read_words(arr, psm):
-    d = pytesseract.image_to_data(arr, lang=lang(), config=f"--oem 1 --psm {psm} -c preserve_interword_spaces=1",
+def read_words(arr, psm, only=""):
+    """Words with their place. `only` limits the reading to certain characters, for lines known to hold figures."""
+    d = pytesseract.image_to_data(arr, lang="eng" if only else lang(), config=f"--oem 1 --psm {psm} -c preserve_interword_spaces=1" + (f" -c tessedit_char_whitelist={only}" if only else ""),
                                   output_type=pytesseract.Output.DICT, timeout=120)
-    words = [dict(t=t.strip(), c=float(c), x=x, y=y + h / 2, h=h) for t, c, x, y, h in
-             zip(d["text"], d["conf"], d["left"], d["top"], d["height"]) if t.strip() and float(c) >= 0]
+    words = [dict(t=t.strip(), c=float(c), x=x, y=y + h / 2, h=h, line=(b, p, n)) for t, c, x, y, h, b, p, n in
+             zip(d["text"], d["conf"], d["left"], d["top"], d["height"], d["block_num"], d["par_num"], d["line_num"]) if t.strip() and float(c) >= 0]
     return sorted(words, key=lambda w: w["y"])
 
 
@@ -147,7 +150,19 @@ VAT = re.compile(r"\b(TOTAL\s*TAX|TOTAL\s*VAT|VAT|TAX\s*[A-E]?|KODI)\b", re.I)
 NOT_TOTAL = re.compile(r"\b(ITEMS?|QTY|QUANTITY|IDADI|DISCOUNT|PUNGUZO)\b", re.I)
 IDLINE = re.compile(r"\b(TIN|VRN|UIN|SERIAL|TAX\s*OFFICE|MOBILE|TEL|SIMU|BOX|S\.?L\.?P)\b", re.I)
 STOP = re.compile(r"LEGAL\s*RECEIPT|REVENUE\s*AUTH|^\W*(TRA|EFD|ISO|FISCAL|RECEIPT|TAX\s*INVOICE|INVOICE|CASH\s*SALE|RISITI|STAKABADHI|WELCOME|KARIBU)\W*$", re.I)
-RNO = re.compile(r"\b(?:RECEIPT|RCPT|RISITI|INVOICE|STAKABADHI)\s*(?:NUMBER|NO|NUM|NAMBA|NA|#)?\s*[.:#]*\s*([A-Z0-9][A-Z0-9/-]{1,24})\b", re.I)
+# numbers, by how surely the label means "the number of this receipt"
+_NO = r"\s*(?:NUMBER|NO|NUM|NAMBA|NA|N°|#)?\s*[.:#=-]*\s*"
+_CODE = r"([A-Z0-9][A-Z0-9/-]{1,24})\b"
+RNO = re.compile(r"\b(?:RECEIPT|RCPT|RCT|RISITI|STAKABADHI|CASH\s*SALE)" + _NO + _CODE, re.I)
+INO = re.compile(r"\b(?:INVOICE|BILL|VOUCHER|ANKARA|HATI\s*YA\s*MALIPO)" + _NO + _CODE, re.I)
+WEAK = re.compile(r"\b(?:REF(?:ERENCE)?|TRANSACTION|TRANS|TXN|TRX|KUMBUKUMBU(?:\s*YA\s*MALIPO)?|MUAMALA|ORDER|CONTROL|UDHIBITI)\s*(?:ID|CODE)?" + _NO + _CODE, re.I)
+ALONE = re.compile(r"\b(RECEIPT|RCPT|RCT|RISITI|STAKABADHI|INVOICE)\s*(?:NUMBER|NO|NUM|NAMBA|NA|#)?\s*[.:#]*\s*$", re.I)
+PURPOSE = re.compile(r"\b(?:BEING(?:\s+PAYMENT)?(?:\s+(?:OF|FOR))?|PAYMENT\s+(?:OF|FOR)|IN\s+RESPECT\s+OF|KWA\s+AJILI\s+YA|MALIPO\s+YA|LENGO(?:\s+LA\s+\w+)?|"
+                     r"PURPOSE|NARRATION|MAELEZO|DESCRIPTION|PARTICULARS)\b\s*[:.-]*\s*(.*)", re.I)
+HEADING = re.compile(r"\b(QTY|QUANTITY|PRICE|AMOUNT|RATE|UNIT|IDADI|BEI|KIASI|JUMLA|TOTAL)\b", re.I)
+GENERIC = set("TZS TSH TSHS SHS PURCHASE PURCHASES PAYMENT RECEIPT TRANSACTION CASH CARD CHANGE TOTAL AMOUNT PAID ITEM ITEMS QTY PRICE MALIPO MANUNUZI MUAMALA "
+              "RISITI KIASI BEI IDADI JUMLA TASLIMU CHENJI SALE SALES INVOICE AND FOR THE".split())
+KEYWORDS = ("RECEIPT", "NUMBER", "INVOICE", "RISITI", "STAKABADHI", "NAMBA", "TOTAL", "JUMLA", "TAREHE", "REFERENCE", "TRANSACTION", "KUMBUKUMBU", "MAELEZO", "DESCRIPTION")
 MONTHS = {m: i for i, names in enumerate(
     ["JAN JANUARY JANUARI", "FEB FEBRUARY FEBRUARI", "MAR MARCH MACHI", "APR APRIL APRILI", "MAY MEI", "JUN JUNE JUNI",
      "JUL JULY JULAI", "AUG AUGUST AGOSTI AGO", "SEP SEPT SEPTEMBER SEPTEMBA", "OCT OCTOBER OKTOBA OKT",
@@ -208,81 +223,151 @@ def find_date(lines):
     return None
 
 
+def plain_labels(text):
+    """'RECElPT N0' -> 'RECEIPT N0': words within a letter of a known label are read as that label. Used to find labels only,
+    never for a value; the recognised text itself is stored as it was read."""
+    def one(m):
+        w = m[0].upper()
+        if w in KEYWORDS:
+            return m[0]
+        score, k = max((SequenceMatcher(None, w, k).ratio(), k) for k in KEYWORDS)
+        return k if score >= 0.85 and abs(len(w) - len(k)) <= 1 else m[0]
+    return re.sub(r"[A-Za-z01|]{5,12}", one, text)
+
+
+def number_ok(v):
+    """A receipt number has a figure in it, and is neither a date nor an amount."""
+    return bool(re.search(r"\d", v)) and not re.fullmatch(r"\d{1,4}[-/]\d{1,2}[-/]\d{1,4}", v)
+
+
+def numbers(lines):
+    """(numbers whose label says receipt or invoice, numbers with a label that may mean something else)"""
+    best, second, weak = [], [], []
+    for i, (t, _) in enumerate(lines):
+        t = plain_labels(t)
+        if re.search(r"LEGAL|VERIFICATION|Z\s*N(O|UM)", t, re.I):
+            continue
+        for rx, out in ((RNO, best), (INO, second), (WEAK, weak)):
+            hits = [m[1].upper() for m in rx.finditer(t) if number_ok(m[1])]
+            if hits:
+                out += hits
+                break
+        else:
+            if ALONE.search(t) and i + 1 < len(lines):               # the number is printed on the line below its label
+                nxt = lines[i + 1][0].strip(" .:-")
+                if re.fullmatch(r"[A-Z0-9][A-Z0-9/-]{2,24}", nxt, re.I) and number_ok(nxt):
+                    best.append(nxt.upper())
+    return list(dict.fromkeys(best or second)), [n for n in dict.fromkeys(second + weak) if n not in (best or second)]
+
+
+def meaningful(text):
+    """The wording without figures and currency, or None when only general words such as 'Payment' or 'TZS' are left."""
+    words = [w for w in re.sub(r"^\W*(?:[a-z_]{1,2} )+(?=[A-Z])|[^\w&'()/ .-]|_", " ", text).split() if not re.fullmatch(r"[\d.,@=/*xX()-]+", w) and not re.fullmatch(r"TZS|TSHS?|SHS?", w.strip("."), re.I)]
+    if not any(len(re.findall(r"[A-Za-z]", w)) >= 3 and re.sub(r"\W", "", w).upper() not in GENERIC for w in words):
+        return None
+    return " ".join(words).strip(" .-")
+
+
+def describe(lines):
+    """What was paid for: the written purpose if there is one, otherwise the first items bought."""
+    for i, (t, c) in enumerate(lines):
+        m = PURPOSE.search(plain_labels(t))
+        if not m or c < 50:
+            continue
+        tail = m[1]
+        if HEADING.search(tail) or HEADING.search(t[:m.start()]):
+            continue                                                   # heading of a table of items
+        if not tail.strip() and i + 1 < len(lines) and not amounts(lines[i + 1][0]):
+            tail = lines[i + 1][0]
+        if tail := meaningful(tail):
+            return tail
+    items = []
+    for t, c in lines:
+        p = plain_labels(t)
+        if any(x.search(p) for x in (GRAND, SUB, PLAIN)):
+            break
+        if IDLINE.search(p) or RNO.search(p) or INO.search(p) or WEAK.search(p) or re.search(r"\b(DATE|TAREHE|TIME|MUDA|Z\s*NUMBER|CUSTOMER|MTEJA)\b", p, re.I):
+            continue
+        a = amounts(t)
+        if a and a[-1] >= 10000 and c >= 55:
+            if name := meaningful(t):
+                items.append(name)
+    return ", ".join(items[:3]) or None
+
+
 def parse_pass(lines):
     f = {}
-    f["subtotal"] = labelled(lines, SUB)
-    f["vat"] = labelled(lines, VAT, lambda t: bool(re.search(r"INCL|EXCL|INVOICE", t, re.I)))
-    f["amount"] = labelled(lines, GRAND)
+    plain = [(plain_labels(t), c) for t, c in lines]
+    f["subtotal"] = labelled(plain, SUB)
+    f["vat"] = labelled(plain, VAT, lambda t: bool(re.search(r"INCL|EXCL|INVOICE", t, re.I)))
+    f["amount"] = labelled(plain, GRAND)
     if f["amount"] is None:
-        f["amount"] = labelled(lines, PLAIN, lambda t: SUB.search(t) or VAT.search(t) or NOT_TOTAL.search(t))
+        f["amount"] = labelled(plain, PLAIN, lambda t: SUB.search(t) or VAT.search(t) or NOT_TOTAL.search(t))
     f["date"] = find_date(lines)
-    f["receipt_no"] = None
-    for t, _ in lines:
-        m = RNO.search(t)
-        if m and re.search(r"\d", m.group(1)) and not re.search(r"LEGAL", t, re.I):
-            f["receipt_no"] = m.group(1).upper()
-            break
+    sure, f["other_no"] = numbers(lines)
+    f["receipt_no"] = sure[0] if len(sure) == 1 else None
+    if len(sure) > 1:                              # two different receipt numbers on one page: a person must choose
+        f["other_no"] = sure + f["other_no"]
     f["vendor"] = None
     for t, c in lines[:9]:
-        clean = re.sub(r"[^\w&'.,()\- ]+", " ", t).strip(" .,-_")
+        clean = re.sub(r"^(?:[a-z_]{1,2} )+(?=[A-Z])", "", re.sub(r"[^\w&'.,()\- ]+", " ", t).strip(" .,-_"))     # specks at the edge read as a letter
         if STOP.search(t) or IDLINE.search(t) or c < 55 or len(re.findall(r"[A-Za-z]", clean)) < 4 or re.search(r"\d{5}", clean):
             continue
         f["vendor"] = re.sub(r"\s+", " ", clean)
         break
-    items = []
-    for t, c in lines:
-        if any(r.search(t) for r in (GRAND, SUB, PLAIN)):
-            break
-        if IDLINE.search(t) or RNO.search(t) or re.search(r"\b(DATE|TAREHE|TIME|MUDA|Z\s*NUMBER|CUSTOMER)\b", t, re.I):
-            continue
-        a = amounts(t)
-        name = re.sub(r"[\d.,@=/*]+|\b[xX]\b", " ", t)
-        name = re.sub(r"\s+", " ", re.sub(r"[^\w&'() -]", " ", name)).strip(" -")
-        if a and a[-1] >= 10000 and len(re.findall(r"[A-Za-z]", name)) >= 3 and c >= 55:
-            items.append(name)
-    f["description"] = ", ".join(items[:3]) or None
+    f["description"] = describe(lines)
     return f
 
 
 def read(img):
     """Returns dict(fields, confidence, flags, suggestions, text)."""
-    labels = transfer.find_labels(img, read_words)
-    if labels:                                      # a bank or mobile-money slip, not a shop receipt
-        fields, conf, sugg, flags, text = transfer.read(img, labels, read_words)
+    slip = transfer.locate(img, read_words)
+    if slip:                                        # a bank or mobile-money slip, not a shop receipt
+        fields, conf, sugg, flags, text = transfer.read(*slip, read_words)
         return dict(fields=fields, confidence=conf, flags=flags, suggestions=sugg, text=text)
-    passes, texts = [], []
-    for arr, psm in variants(img):
-        lines = lines_of(read_words(arr, psm))
-        passes.append(parse_pass(lines))
-        texts.append("\n".join(t for t, _ in lines))
+    with ThreadPoolExecutor(transfer.SIDE_BY_SIDE) as pool:
+        pages = list(pool.map(lambda v: lines_of(read_words(*v)), variants(img)))
+    passes = [parse_pass(lines) for lines in pages]
+    texts = ["\n".join(t for t, _ in lines) for lines in pages]
     fields, conf, flags, sugg = {}, {}, [], {}
 
     def vote(k):
         return Counter(p[k] for p in passes if p[k] is not None).most_common()
+
+    def settled(k, v):
+        """At least three of five readings agree. Dates and numbers: none may say otherwise. Amounts: three quarters must agree;
+        a total with odd cents (60, 08) is nearly always a misread '.00', so only arithmetic can prove it (see below)."""
+        if k in ("amount", "subtotal", "vat"):
+            v = [x for x in v if x[0] and (k != "amount" or x[0] % 100 == 0)]
+            return v if v and v[0][1] >= 3 and v[0][1] >= 0.75 * sum(n for _, n in v) else None
+        return v if len(v) == 1 and v[0][1] >= 3 else None
+    other = list(dict.fromkeys(n for p in passes for n in p.pop("other_no")))
     for k in ("amount", "subtotal", "vat", "date", "receipt_no"):
         v = vote(k)
         fields[k] = None
-        if len(v) == 1 and v[0][1] >= 2:       # at least two readings, and none that says otherwise
-            fields[k], conf[k] = v[0][0], "high" if v[0][1] == 3 else "medium"
+        if good := settled(k, v):
+            fields[k], conf[k] = good[0][0], "high" if len(v) == 1 and v[0][1] >= 4 else "medium"
         elif v:
-            sugg[k] = [x for x, _ in v]
-    adds_up = [p for p in passes if p["amount"] and p["subtotal"] and p["vat"] is not None and abs(p["subtotal"] + p["vat"] - p["amount"]) <= 100]
-    good = {p["amount"] for p in adds_up}
-    if len(good) == 1:
-        proven = adds_up[0]
-        for k in ("amount", "subtotal", "vat"):
-            fields[k] = proven[k]
-            conf[k] = "high"
+            sugg[k] = [x for x, _ in v if x or k == "vat"][:3]
+    # Subtotal + VAT = Total, each figure read at least twice, and only one such set: that proves all three
+    often = {k: [x for x, n in vote(k) if n >= 2] for k in ("amount", "subtotal", "vat")}
+    proven = {(t, u, v) for t in often["amount"] for u in often["subtotal"] for v in often["vat"] if t and u and v and abs(u + v - t) <= (100 if t % 100 == 0 else 0)}
+    if len(proven) == 1 and fields["amount"] in (None, next(iter(proven))[0]):
+        for k, v in zip(("amount", "subtotal", "vat"), next(iter(proven))):
+            fields[k], conf[k] = v, "high"
             sugg.pop(k, None)
+    if other and not fields["receipt_no"]:         # a reference or transaction number is shown to the person, never filled in as receipt number
+        sugg["receipt_no"] = (sugg.get("receipt_no") or []) + [n for n in other if n not in (sugg.get("receipt_no") or [])][:3]
+        flags.append("ambiguous_number")
     if fields["amount"] == 0:
         fields["amount"] = None
     for k in ("vendor", "description"):
         vals = [p[k] for p in passes if p[k]]
         best = max(vals, key=lambda v: sum(SequenceMatcher(None, v.upper(), o.upper()).ratio() for o in vals), default=None)
         support = sum(SequenceMatcher(None, best.upper(), o.upper()).ratio() > 0.85 for o in vals) if best else 0
-        fields[k] = best if support >= 2 else None
+        fields[k] = best if support >= (3 if k == "vendor" else 2) and support > len(vals) / 2 else None
         if fields[k]:
-            conf[k] = "high" if support == 3 else "medium"
+            conf[k] = "high" if support >= 4 else "medium"
         elif best:
             sugg[k] = [best]
     text = max(texts, key=len)

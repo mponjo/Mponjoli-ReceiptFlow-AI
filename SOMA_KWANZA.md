@@ -21,9 +21,10 @@ Kila kitu kinabaki kwenye kompyuta yako. Hakuna API za kulipia.
 Faili la Word linafunguka pia kwenye Google Docs.
 
 ## 3. Mfumo unavyolinda namba
-- Kila risiti inasomwa mara tatu. Usomaji ukitofautiana, sehemu inaachwa wazi na unaonyeshwa usomaji uliopatikana.
+- Kila risiti inasomwa mara tano kwa njia tofauti. Usomaji usipokubaliana vya kutosha, sehemu inaachwa wazi na unaonyeshwa usomaji uliopatikana.
+- Namba ya "Ref", "Transaction ID" au namba mbili tofauti za risiti hazijazwi zenyewe. Zinaonyeshwa kama mapendekezo ili uchague.
 - Risiti iliyofifia sana inaweza kuwa wazi yote. Ijaze kwa mkono ukiangalia picha.
-- Mfumo unaweza kukosea herufi kwenye namba ya risiti (mfano `T` kuwa `1`). Ndiyo maana kila risiti lazima ihakikiwe na mtu.
+- Mfumo bado unaweza kukosea herufi kwenye namba ya risiti (mfano `T` kuwa `1`). Ndiyo maana kila risiti lazima ihakikiwe na mtu.
 - Risiti isiyo na jumla, tarehe au muuzaji haiwezi kuidhinishwa.
 - PDF na Word hutoka kwenye data moja. Zikitofautiana na rekodi, zote mbili zinakataliwa.
 
@@ -49,8 +50,20 @@ Baada ya START.bat kufanya kazi mara moja, fungua Command Prompt kwenye folda hi
 
     .venv\Scripts\python.exe tools\selftest.py
     .venv\Scripts\python.exe tools\selftest_transfer.py
+    .venv\Scripts\python.exe tools\selftest_text.py
 
 Inatumia risiti za kubuni kwenye folda ya muda, na inajibu YES/NO. Data yako haiguswi.
+
+## 7. Kupima na kuboresha usahihi kwa risiti zako
+Folda ya `testing` ina risiti halisi na majibu sahihi (`ground_truth.json`). Haipandishwi GitHub.
+
+1. Hakiki na uidhinishe risiti kwenye mfumo kwa **jina lako**. Zilizoidhinishwa na AI hazikubaliwi kuwa majibu sahihi.
+2. `.venv\Scripts\python.exe tools\corpus.py add-approved` inaziongeza kwenye training, validation au test. Mgawanyo unaamuliwa na faili lenyewe.
+3. `.venv\Scripts\python.exe tools\corpus.py build` inatengeneza picha zilizozungushwa, kufifishwa, kubanwa na PDF.
+4. `.venv\Scripts\python.exe tools\evaluate.py --note "nilichobadilisha"` inapima kila field na kuandika ripoti mpya kwenye `testing\reports`.
+5. Ongeza `--final` pale tu umemaliza kubadilisha, ili seti ya test ibaki bila kuguswa.
+
+Mfumo haujifunzi wenyewe kwa siri: unapima na kuonyesha makosa, na mtu (au AI) anabadilisha kanuni kisha anapima tena.
 
 ---
 **English:** unzip, double-click START.bat, press Y if it offers to install Python or Tesseract. Use the English button at the top right.

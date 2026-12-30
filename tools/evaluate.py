@@ -153,8 +153,15 @@ def write(r, final):
 def progress():
     """One table over all iterations."""
     rs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(REPORTS.glob("iteration_*.json"))]
+    truth = list(json.loads((HOME / "ground_truth.json").read_text(encoding="utf-8"))["receipts"].values())
+    checked, seen = sum(t["human_verified"] for t in truth), sum(t["seen_in_development"] for t in truth)
     main_fields = ("receipt_no", "description", "vendor", "date", "amount")
-    L = ["# Maendeleo ya OCR", "", "Kila asilimia ni usahihi kamili wa field (exact match). \"Uongo\" ni asilimia ya field zote zilizojazwa vibaya.", ""]
+    L = ["# Maendeleo ya OCR", "", "Kila asilimia ni usahihi kamili wa field (exact match). \"Uongo\" ni asilimia ya field zote zilizojazwa vibaya.", "",
+         "## Mipaka ya vipimo hivi", "",
+         f"- Risiti halisi ni {len(truth)}. Hati nyingine zote ni picha hizo hizo zilizozungushwa, kupunguzwa, kufifishwa, kupigwa kwa kamera au kuwekwa kwenye PDF.",
+         f"- Majibu sahihi yaliyohakikiwa na mtu: {checked} kati ya {len(truth)}. Mengine yamesomwa na AI kwenye picha. Ukishayalinganisha na picha: `tools\\corpus.py confirm \"Jina lako\"`.",
+         f"- Risiti {seen} zilishaonekana wakati mfumo unatengenezwa. Kwa seti ya test, picha zilizobadilishwa pekee ndizo hazikuonekana.",
+         "- Matokeo haya hayathibitishi usahihi kwa benki nyingine au risiti za duka. Ongeza risiti hizo kwenye mfumo, zihakiki, kisha endesha `tools\\corpus.py add-approved`.", ""]
     for s in ("training", "validation", "test"):
         rows = [r for r in rs if s in r["splits"]]
         if not rows:
