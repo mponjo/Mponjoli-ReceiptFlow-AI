@@ -1,0 +1,18 @@
+# real receipts, answers, reports and databases never leave this computer
+data/
+testing/
+RIPOTI_*/
+PROJECT_*/
+IMG-*
+*.db
+*.db-*
+*.zip
+
+# installed on each computer by START.bat
+.venv/
+tesseract/
+
+__pycache__/
+*.pyc
+*.log
+.claude/
