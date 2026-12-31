@@ -4,6 +4,7 @@ Rule number one: a figure is filled in only when it was printed next to a recogn
 corroborated (two independent readings agree, or Subtotal + VAT = Total). Anything else stays blank; what was seen
 is offered to the reviewer as a suggestion, never as a value.
 """
+import copy
 import os, re, shutil
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +18,7 @@ import numpy as np
 import pytesseract
 from PIL import Image, ImageOps
 
-from . import transfer
+from . import handwritten, layout, mobile, printed, transfer
 
 
 def find_tesseract():
@@ -319,12 +320,249 @@ def parse_pass(lines):
     return f
 
 
-def read(img):
-    """Returns dict(fields, confidence, flags, suggestions, text)."""
+MOST_PAGES = 6                    # of one invoice; later pages are terms and conditions
+
+
+def join_pages(pages):
+    """[(rows, shape)] of one document -> rows of all pages, one under the other, and the shape of the first page."""
+    out, top = [], 0.0
+    for n, (rows, shape) in enumerate(pages, 1):
+        for r in rows:
+            q = copy.copy(r)
+            q.page, q.y = n, r.y + top
+            q.cells = [dict(c, l=c["l"] + (0, top), r=c["r"] + (0, top)) for c in r.cells]
+            out.append(q)
+        top += shape[0] + 200
+    return out, pages[0][1]
+
+
+def from_rows(rows, shape):
+    """Printed receipts and invoices, from the rows of text found by app/layout.py."""
+    d = printed.extract(rows, shape)
+    f, proof, cand = d["fields"], d["proof"], d["candidates"]
+    conf, sugg, flags = {}, {}, []
+    strong = proof & {"paid", "cash-change", "sum", "items", "litres x price"}
+    if f["amount"] is not None:
+        if strong:
+            conf["amount"] = "high" if len(strong) > 1 or "label" in proof else "medium"
+        elif "label" in proof:
+            conf["amount"] = "medium"
+        elif "only figure" in proof:
+            conf["amount"] = "medium"
+            flags.append("amount_without_label")
+        else:                                        # only a weak label and nothing that supports it
+            f["amount"], sugg["amount"] = None, cand["amount"]
+    if len(cand["amount"]) > 1 and conf.get("amount") != "high":
+        sugg["amount"] = cand["amount"]
+    for k in ("subtotal", "vat"):
+        if f[k] is not None:
+            conf[k] = "high" if "sum" in proof else "medium"
+    if f["date"]:
+        conf["date"] = "medium" if d["unclear_date"] else "high"
+        if d["unclear_date"]:
+            flags.append("day_or_month_first")
+    if f["vendor"]:
+        conf["vendor"] = "medium"
+        sugg["vendor"] = [v for v in cand["vendor"] if v != f["vendor"]] or None
+    if f["receipt_no"]:
+        conf["receipt_no"] = "medium"
+        if len(cand["receipt_no"]) > 1:
+            sugg["receipt_no"] = cand["receipt_no"][1:]
+    f["description"] = ", ".join(x["description"] for x in d["items"][:3]) or None
+    if f["currency"] is None:
+        flags.append("currency_not_printed")
+    return dict(fields=f, category=d["kind"], confidence=conf, flags=flags, suggestions={k: v for k, v in sugg.items() if v}, text=d["text"], extra=d["extra"], items=d["items"])
+
+
+# ---------------------------------------------------------------- a second look at the figures that matter
+_plain = lambda t: re.sub(r"[^A-Z0-9]", "", str(t).upper())
+LOOK_TWICE = ("date", "receipt_no", "amount", "subtotal", "vat")
+
+
+def second_reading(big, quad, k):
+    """Three more readings of one piece of print: two by the main reader from other pictures of it, one by Tesseract."""
+    texts, grey = layout.read_again(big, quad, k)
+    try:
+        t = pytesseract.image_to_string(cv2.copyMakeBorder(grey, 14, 14, 14, 14, cv2.BORDER_REPLICATE), lang="eng", config="--psm 7").strip()
+    except Exception:                              # Tesseract is a helper here; without it two readings remain
+        t = ""
+    return texts + [t]
+
+
+def _as_row(t):
+    cell = dict(t=t, l=np.zeros(2), r=np.array([100.0, 0.0]), h=10.0, c=1.0)
+    return layout.Row([cell])
+
+
+def _dates(t):
+    return {d for first in (True, False) for _, _, d, _ in printed.all_dates(printed.prepare([_as_row(t)]), first)}
+
+
+def _other_date(t, value):
+    """The date in this text, written in the same order as the one already read."""
+    for first in (True, False):
+        got = [d for _, _, d, _ in printed.all_dates(printed.prepare([_as_row(t)]), first)]
+        if got and sum(a != b for a, b in zip(got[0], value)) <= 2:
+            return got[0]
+    return None
+
+
+def _figures(t):
+    return [f.v for f in printed.figures(printed.prepare([_as_row(t)])[0].text) if f.dec]
+
+
+def _where(rows, field, value):
+    """The pieces of print in which this value stands."""
+    out = []
+    for r in rows:
+        for c in r.cells:
+            t = c["t"]
+            if len(re.findall(r"\d", t)) < 2 or "q" not in c:
+                continue
+            hit = (value in _dates(t)) if field == "date" else (_plain(value) in _plain(t)) if field == "receipt_no" else (abs(value) in [abs(v) for v in _figures(t)])
+            if hit:
+                out.append((c, getattr(r, "page", 1)))
+    return sorted(out, key=lambda x: -x[0]["c"])[:3] if field == "receipt_no" else out[:3]
+
+
+def confirm(res, rows, again):
+    """Reads the date, the number and the amounts a second time, each from new pictures of the same print and with another reader.
+    again(cell, page) -> [text, ...]. When the readings differ the field is marked uncertain, and the other reading is offered to the person."""
+    f, conf, sugg, flags = res["fields"], res["confidence"], res["suggestions"], res["flags"]
+    votes = {}
+    for k in LOOK_TWICE:
+        v = f.get(k)
+        if v in (None, "", 0):
+            continue
+        yes, other = 0, Counter()
+        for c, page in _where(rows, k, v):
+            yes += 1
+            for t in again(c, page):
+                if not t:
+                    continue
+                if k == "date":
+                    got = v if v in _dates(t) else _other_date(t, v)
+                elif k == "receipt_no":
+                    a, b, n = _plain(c["t"]), _plain(t), _plain(v)
+                    at = a.find(n)
+                    got = v if n in b else None
+                    if got is None and len(a) == len(b) and sum(x != y for x, y in zip(a, b)) <= 2:
+                        new = iter(b[at:at + len(n)])
+                        got = "".join(next(new) if ch.isalnum() else ch for ch in v)
+                else:
+                    fs = [abs(x) for x in _figures(t)]
+                    got = v if abs(v) in fs else next((x for x in fs if len(str(x)) == len(str(abs(v))) and sum(p != q for p, q in zip(str(x), str(abs(v)))) == 1), None)
+                if got == v:
+                    yes += 1
+                elif got is not None:
+                    other[got] += 1
+        votes[k] = (yes, dict(other))
+        if not other:
+            if yes >= 3 and k in ("date", "receipt_no"):
+                conf[k] = "high" if k == "date" and conf.get(k) != "medium" or k == "receipt_no" else conf[k]
+            continue
+        best, n = other.most_common(1)[0]
+        if k in ("amount", "subtotal", "vat") and conf.get(k) == "high":          # arithmetic on the paper has already proved it
+            continue
+        if n > yes and k in ("date", "receipt_no"):
+            f[k], best = best, v
+        conf[k] = "low"
+        sugg[k] = [x for x in dict.fromkeys([best] + list(other) + (sugg.get(k) or [])) if x != f[k]][:3]
+        flags.append("read_twice_" + k)
+    if f.get("vendor"):                                 # a name: the wording on which most readings agree
+        n = _plain(f["vendor"])
+        c = next(((c, getattr(r, "page", 1)) for r in rows[:30] for c in r.cells if "q" in c and len(n) >= 6 and n in _plain(c["t"])), None)
+        if c:
+            names = [f["vendor"]] + [v for v in (printed.clean_name(t) for t in again(*c)) if len(_plain(v)) >= 0.7 * len(n)]
+            best = Counter(_plain(v) for v in names).most_common(1)[0]
+            if best[0] != n and best[1] >= 2 and SequenceMatcher(None, best[0], n).ratio() >= 0.7:
+                f["vendor"] = next(v for v in names if _plain(v) == best[0])
+                sugg["vendor"] = [names[0]] + [v for v in (sugg.get("vendor") or []) if v != f["vendor"]][:2]
+    res["votes"] = votes
+    return res
+
+
+def understand(rows, shape):
+    """What kind of paper this is and what it says, from the rows of all its pages."""
+    return mobile.extract(rows) or handwritten.extract(rows, shape) or from_rows(rows, shape)
+
+
+def known_slip(img):
+    """The bank's own slip, whose layout app/transfer.py knows by heart. None for every other paper."""
     slip = transfer.locate(img, read_words)
-    if slip:                                        # a bank or mobile-money slip, not a shop receipt
-        fields, conf, sugg, flags, text = transfer.read(*slip, read_words)
-        return dict(fields=fields, confidence=conf, flags=flags, suggestions=sugg, text=text)
+    if not slip:
+        return None
+    fields, conf, sugg, flags, text = transfer.read(*slip, read_words)
+    return dict(fields=fields, confidence=conf, flags=flags, suggestions=sugg, text=text, category="transfer", extra={}, items=[])
+
+
+class Sheet:
+    """One page: the picture turned upright, and the lines of print found on it (None without the newer reader)."""
+    def __init__(self, img, rows, shape):
+        self.img, self.rows, self.shape = img, rows, shape
+        self.text = "\n".join(r.text for r in rows) if rows else ""
+
+
+_seen = {}                       # the last few pages, so that an invoice of several pages is not read twice
+
+
+def look(img):
+    """Reads the print of one page. Pages lying on their side are turned."""
+    key = phash(img) + str(img.size)
+    if key in _seen:
+        return _seen[key]
+    if not layout.available():
+        return Sheet(upright(img), None, None)
+    if turn := transfer.quarter_turn(img):               # a QR code shows which way is up, surer than anything else
+        img = img.rotate(turn, expand=True)
+    rows, turns, shape = layout.read_page(img)
+    if turns:
+        img = img.rotate(90 * turns, expand=True)
+    while len(_seen) >= MOST_PAGES:
+        _seen.pop(next(iter(_seen)))
+    _seen[key] = Sheet(img, rows, shape)
+    return _seen[key]
+
+
+PAGE_OF = re.compile(r"\bPAGE\W{0,3}(\d{1,2})\s*(?:OF|/)\s*(\d{1,2})\b|\bUKURASA\W{0,3}(?:WA\s*)?(\d{1,2})\s*(?:KATI YA|/)\s*(\d{1,2})\b|(?:^|\n|\s)(\d{1,2}) OF (\d{1,2})(?=\s|$)", re.I)
+
+
+def page_number(text):
+    m = PAGE_OF.search(text or "")
+    n = [int(x) for x in m.groups() if x] if m else []
+    return tuple(n) if len(n) == 2 and 1 <= n[0] <= n[1] else None
+
+
+def goes_on(before, text):
+    """True when this page belongs to the invoice of the page before: it says 'Page 2 of 3', and what identifies the paper is the same."""
+    a, b = page_number(before), page_number(text)
+    if not b or b[0] < 2 or (a and a[1] != b[1]):
+        return False
+    codes = lambda t: {c for c in re.findall(r"\b[A-Z]*\d[A-Z0-9-]{4,}\b", (t or "").upper())}
+    return bool(codes(before) & codes(text)) or bool(a)
+
+
+def read_sheets(sheets):
+    """The meaning of one document of one or more pages."""
+    if sheets[0].rows is None:
+        return read(sheets[0].img)
+    if (mobile.evidence(sheets[0].text) >= 2 or len(sheets[0].rows) < 5) and (res := known_slip(sheets[0].img)):
+        return res
+    rows, shape = join_pages([(s.rows, s.shape) for s in sheets])
+    res = understand(rows, shape)
+    big = {}
+
+    def again(cell, page):
+        if page not in big:
+            big[page] = layout.upright_picture(sheets[page - 1].img, 0)
+        return second_reading(big[page], cell["q"], big[page].shape[1] / sheets[page - 1].shape[1])
+    return confirm(res, rows, again)
+
+
+def read(img):
+    """The reader of version 2.1, used for slips and wherever the newer reader is not installed."""
+    if res := known_slip(img):                      # a bank or mobile-money slip, not a shop receipt
+        return res
     with ThreadPoolExecutor(transfer.SIDE_BY_SIDE) as pool:
         pages = list(pool.map(lambda v: lines_of(read_words(*v)), variants(img)))
     passes = [parse_pass(lines) for lines in pages]
@@ -374,7 +612,7 @@ def read(img):
     fields["currency"] = "TZS"
     if re.search(r"\b(USD|EUR|KES|GBP|UGX)\b|\bUS\$", text):
         flags.append("foreign_currency")
-    return dict(fields=fields, confidence=conf, flags=flags, suggestions=sugg, text=text)
+    return dict(fields=fields, confidence=conf, flags=flags, suggestions=sugg, text=text, category="", extra={}, items=[])
 
 
 def checks(r):
@@ -399,6 +637,8 @@ def checks(r):
         soft.append("sum_mismatch")
     if r["amount"] and r["vat"] and r["vat"] >= r["amount"]:
         soft.append("vat_too_big")
+    if "currency" in r and not r["currency"]:                        # never assumed: the person who approves confirms that it is shillings
+        soft.append("currency_not_printed")
     if r["kind"] == "transfer":
         more = transfer.checks(r)
         hard, soft = hard + more[0], soft + more[1]

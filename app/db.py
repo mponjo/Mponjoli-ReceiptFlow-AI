@@ -39,6 +39,8 @@ CREATE INDEX IF NOT EXISTS ix_sha ON receipts(sha256);
 # added in v2.1 for bank and mobile-money transfer slips; older databases get the columns at start
 TRANSFER_COLUMNS = dict(kind="TEXT NOT NULL DEFAULT 'receipt'", payer="TEXT DEFAULT ''", account="TEXT DEFAULT ''",
                         txn_type="TEXT DEFAULT ''", txn_time="TEXT DEFAULT ''", txn_status="TEXT DEFAULT ''")
+# added in v3.0: the kind of paper, the goods bought and further details (litres, fee, time ...) as JSON, and the number of pages read together
+DETAIL_COLUMNS = dict(doc_type="TEXT DEFAULT ''", items="TEXT DEFAULT '[]'", extra="TEXT DEFAULT '{}'", pages="INTEGER DEFAULT 1", part_of="INTEGER")
 
 
 def now():
@@ -64,7 +66,7 @@ def init():
         backup()
     conn().executescript(SCHEMA)
     have = {r["name"] for r in conn().execute("PRAGMA table_info(receipts)")}
-    for name, kind in TRANSFER_COLUMNS.items():
+    for name, kind in {**TRANSFER_COLUMNS, **DETAIL_COLUMNS}.items():
         if name not in have:
             conn().execute(f"ALTER TABLE receipts ADD COLUMN {name} {kind}")
     # work interrupted by a shutdown is picked up again

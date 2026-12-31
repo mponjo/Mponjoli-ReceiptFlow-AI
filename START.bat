@@ -1,9 +1,9 @@
 @echo off
 setlocal
-title Mponjoli ReceiptFlow AI v2.1
+title Mponjoli ReceiptFlow AI v3.0
 cd /d "%~dp0"
 echo.
-echo   Mponjoli ReceiptFlow AI v2.1
+echo   Mponjoli ReceiptFlow AI v3.0
 echo   ----------------------------
 
 set "PY="

@@ -100,7 +100,7 @@ def make(out, seed=1):
     keep("06_faded.jpg", 1, "MLIMANI HARDWARE", "7718", "2026-12-15", t)
     G = draw(plain("DUKA LA MAMA ASHA", "221", "18/12/2026", [("USAFI WA OFISI", 1, 64000)])[0])
     dd = ImageDraw.Draw(G)
-    y = G.height - 60 - 43 * 2 - 4
+    y = G.height - 60 - 43 * 3 + 9                      # the line of the total itself (it used to lie under it and left the figures readable)
     for x in range(400, 740, 9):                       # total scribbled over: must stay blank
         dd.line([(x, y), (x + 14, y + 38)], fill="black", width=5)
     photo(G, rng, 0.5, 5).save(out / "07_total_scratched.jpg", quality=88)

@@ -1,4 +1,4 @@
-"""Starts Mponjoli ReceiptFlow AI v2.1 on this computer."""
+"""Starts Mponjoli ReceiptFlow AI v3.0 on this computer."""
 import json, logging, sys, threading, urllib.request, webbrowser
 
 PORT = 8766
@@ -20,7 +20,7 @@ def main():
         print("Tesseract OCR haijapatikana / was not found. See SOMA_KWANZA.md, step 2.")
         return 2
     server.start()
-    print(f"\n  Mponjoli ReceiptFlow AI v2.1\n  {URL}\n\n  Usifunge dirisha hili unapofanya kazi. / Keep this window open while you work.\n")
+    print(f"\n  Mponjoli ReceiptFlow AI v3.0\n  {URL}\n\n  Usifunge dirisha hili unapofanya kazi. / Keep this window open while you work.\n")
     if "--no-browser" not in sys.argv:
         threading.Timer(1.2, webbrowser.open, [URL]).start()
     from waitress import serve

@@ -93,7 +93,7 @@ while any(x["status"] in ("queued", "processing") for x in get()["receipts"]) an
     time.sleep(0.5)
 D = get()
 by = {x["source_name"]: x for x in D["receipts"]}
-print(f"\nMponjoli ReceiptFlow AI v2.1 transfer-slip test, seed {SEED}, {len(by)} slips read in {time.time() - t0:.0f} s\n")
+print(f"\nMponjoli ReceiptFlow AI v3.0 transfer-slip test, seed {SEED}, {len(by)} slips read in {time.time() - t0:.0f} s\n")
 ask("Slips are recognised as transfers", all(x["kind"] == "transfer" and x["status"] == "review" for x in by.values()))
 wrong, blank, total = [], [], 0
 for n, v in truth.items():

@@ -1,4 +1,4 @@
-# Mponjoli ReceiptFlow AI v2.1
+# Mponjoli ReceiptFlow AI v3.0
 
 Inasoma picha na PDF za risiti za manunuzi na risiti za benki/simu za kutuma fedha, wewe unahakiki na kuidhinisha, kisha inatoa ripoti ya PDF na Word (DOCX).
 Kila kitu kinabaki kwenye kompyuta yako. Hakuna API za kulipia.
@@ -21,14 +21,23 @@ Kila kitu kinabaki kwenye kompyuta yako. Hakuna API za kulipia.
 Faili la Word linafunguka pia kwenye Google Docs.
 
 ## 3. Mfumo unavyolinda namba
-- Kila risiti inasomwa mara tano kwa njia tofauti. Usomaji usipokubaliana vya kutosha, sehemu inaachwa wazi na unaonyeshwa usomaji uliopatikana.
+- Kila hati inasomwa na RapidOCR. Tarehe, namba na kiasi vinasomwa tena kutoka kwenye picha nyingine mbili za sehemu hiyo na kwa Tesseract. Usomaji usipokubaliana, sehemu inawekewa alama ya kutokuwa na uhakika na unaonyeshwa usomaji mwingine.
+- Jumla inakubaliwa kuwa ya uhakika pale tu hesabu ya hati yenyewe inapoithibitisha (mfano kabla ya kodi + kodi, au lita × bei).
+- Sarafu isiyoandikwa kwenye hati inaachwa wazi. Risiti isiyo ya TZS haiwezi kuidhinishwa.
 - Namba ya "Ref", "Transaction ID" au namba mbili tofauti za risiti hazijazwi zenyewe. Zinaonyeshwa kama mapendekezo ili uchague.
 - Risiti iliyofifia sana inaweza kuwa wazi yote. Ijaze kwa mkono ukiangalia picha.
 - Mfumo bado unaweza kukosea herufi kwenye namba ya risiti (mfano `T` kuwa `1`). Ndiyo maana kila risiti lazima ihakikiwe na mtu.
 - Risiti isiyo na jumla, tarehe au muuzaji haiwezi kuidhinishwa.
 - PDF na Word hutoka kwenye data moja. Zikitofautiana na rekodi, zote mbili zinakataliwa.
 
-## 3b. Risiti za benki na simu (mpya kwenye v2.1)
+## 3a. Aina sita za hati (mpya kwenye v3.0)
+- Maduka, migahawa na hoteli, vituo vya mafuta, malipo ya simu na benki, risiti za mkono, ankara za A4. Aina inaonekana unapokagua.
+- Bidhaa moja moja, lita na bei ya mafuta, ada na salio huonyeshwa chini ya fomu.
+- Risiti ya mkono: kilichoandikwa kwa mkono kinapendekezwa tu. Hakiki kila sehemu ukiangalia picha.
+- Ankara ya PDF yenye kurasa nyingi inasomwa kuwa hati moja.
+- **PDF ya hati** inatoa taarifa zote za hati moja, pamoja na picha yake.
+
+## 3b. Risiti za benki na simu
 - Mfumo unatambua wenyewe risiti ya uhamisho wa fedha (mfano CRDB) na kusoma: kiasi, **lengo la muamala (Maelezo)**, mpokeaji na namba yake, aliyetuma, aina ya muamala, tarehe na saa, namba ya kumbukumbu, na hali ya muamala.
 - Namba ya kumbukumbu inasomwa kutoka kwenye **QR code** ya risiti, na inalinganishwa na namba iliyoandikwa pamoja na tarehe na saa. Zisipolingana unapewa onyo.
 - Risiti inayosema "Imewasilishwa Kuchakatwa" haithibitishi kwamba malipo yalikamilika. Ripoti inaonyesha idadi na jumla yake. Thibitisha kwenye taarifa ya benki.

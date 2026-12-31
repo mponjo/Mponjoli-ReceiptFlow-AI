@@ -39,7 +39,7 @@ while any(x["status"] in ("queued", "processing") for x in get()["receipts"]) an
     time.sleep(1)
 D = get()
 by = {(x["source_name"], x["page"]): x for x in D["receipts"]}
-print(f"\nMponjoli ReceiptFlow AI v2.1 self-test, seed {SEED}, {len(by)} pages read in {time.time() - t0:.0f} s\n")
+print(f"\nMponjoli ReceiptFlow AI v3.0 self-test, seed {SEED}, {len(by)} pages read in {time.time() - t0:.0f} s\n")
 ask("Images and PDFs upload and every page is read", all(x["status"] in ("review", "blank") for x in by.values()) and len(by) == 10)
 ask("Unsupported files are refused", r["added"] == 0 and r["failed"])
 ask("Blank page is recognised", by[("04_scans.pdf", 2)]["status"] == "blank")

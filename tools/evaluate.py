@@ -43,7 +43,7 @@ def read(path):
         img = server.page_image(Path(path), 1)
         if ocr.is_blank(img):
             return dict(fields={}, suggestions={}, text="", flags=["blank"], seconds=time.time() - t)
-        r = ocr.read(ocr.upright(img))
+        r = ocr.read_sheets([ocr.look(img)]) if hasattr(ocr, "look") else ocr.read(ocr.upright(img))          # copies of v2.1 have no look()
         return dict(fields=r["fields"], suggestions=r["suggestions"], text=r["text"], flags=r["flags"], seconds=time.time() - t)
     except Exception as e:
         return dict(fields={}, suggestions={}, text="", flags=[f"error: {e}"], seconds=time.time() - t)
@@ -69,7 +69,7 @@ def main():
     a.add_argument("--note", default="")
     a.add_argument("--final", action="store_true")
     a.add_argument("--only", default="")
-    a.add_argument("--workers", type=int, default=max(2, (os.cpu_count() or 4) - 4))
+    a.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 4) // 6))          # each reader uses several processor cores and about 0.5 GB
     a.add_argument("--dry", action="store_true")
     a = a.parse_args()
     truth = json.loads((HOME / "ground_truth.json").read_text(encoding="utf-8"))["receipts"]

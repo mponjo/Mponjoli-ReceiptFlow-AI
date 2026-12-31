@@ -16,3 +16,6 @@ __pycache__/
 *.pyc
 *.log
 .claude/
+
+# test specimens, other people's receipts and bank slips: stays on this computer
+RISITI/

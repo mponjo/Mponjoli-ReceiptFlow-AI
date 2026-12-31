@@ -1,11 +1,11 @@
 """Local web server and the background reading queue. Listens on this computer only."""
-import hashlib, io, json, logging, threading, uuid, zipfile
+import hashlib, io, json, logging, re, threading, uuid, zipfile
 from datetime import datetime
 from pathlib import Path
 
 from flask import Flask, abort, jsonify, request, send_file
 from PIL import Image
-from . import db, ocr, report, transfer
+from . import db, ocr, report, sheet, transfer
 
 Image.MAX_IMAGE_PIXELS = 120_000_000
 EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".pdf"}
@@ -58,7 +58,7 @@ def receipt(rid):
 
 
 def view(r):
-    for k in ("confidence", "flags", "suggestions"):
+    for k in ("confidence", "flags", "suggestions", "items", "extra"):
         r[k] = json.loads(r[k] or "null")
     hard, soft = ocr.checks(r)
     r["hard"], r["soft"] = hard, soft + [f for f in r["flags"] if f not in soft]
@@ -77,7 +77,7 @@ def index():
 @app.get("/api/health")
 def health():
     t = ocr.find_tesseract()
-    return jsonify(app="receiptflow", version="2.1", tesseract=bool(t), language=ocr.lang() if t else None)
+    return jsonify(app="receiptflow", version="3.0", tesseract=bool(t), reader=ocr.layout.available(), language=ocr.lang() if t else None)
 
 
 @app.get("/api/projects")
@@ -200,25 +200,54 @@ def page_image(path, n):
         return ocr.normalise(im)
 
 
+TANZANIA = re.compile(r"\bTRA\b|\bTIN\b.*\bVRN\b|\bVRN\b|\bUIN\b|\bZ ?NUM|TANZANIA|DAR ES SALAAM|ARUSHA|MWANZA|DODOMA|KAHAMA|SHINYANGA|MBEYA|MOROGORO|\+?255[ -]?[67]\d\d|\bJUMLA\b|\bRISITI\b|\bSTAKABADHI\b|\bKIASI\b", re.I | re.S)
+
+
+def save_picture(r, img):
+    out = db.FILES / str(r["project_id"]) / f"page_{r['id']}.jpg"
+    img.save(out, "JPEG", quality=90)
+    return out.relative_to(db.DATA).as_posix()
+
+
+def save_reading(r, res, **more):
+    f = {k: ("" if v is None and k in TEXT else v) for k, v in res["fields"].items()}
+    f["currency"] = f.get("currency") or ("TZS" if TANZANIA.search(res["text"]) else "")          # nothing printed: only Tanzanian papers are taken as shillings
+    f["kind"] = f.get("kind") or "receipt"
+    db.update(r["id"], **f, confidence=res["confidence"], flags=res["flags"], suggestions=res["suggestions"], ocr_text=res["text"], status="review",
+              doc_type=res["category"], items=res["items"], extra={k: v for k, v in res["extra"].items() if v not in (None, "", {})}, **more)
+    db.log(r["project_id"], r["id"], "OCR", "read", "", "", json.dumps({k: v for k, v in f.items() if v not in ("", None)}, ensure_ascii=False))
+    find_duplicates(r["id"])
+
+
 def process(r):
     db.update(r["id"], status="processing")
     img = page_image(db.DATA / r["original_path"], r["page"])
-    blank = ocr.is_blank(img)
-    if not blank:
-        img = ocr.upright(img)
-    out = db.FILES / str(r["project_id"]) / f"page_{r['id']}.jpg"
-    img.save(out, "JPEG", quality=90)
-    rel = out.relative_to(db.DATA).as_posix()
-    if blank:
-        db.update(r["id"], status="blank", image_path=rel)
+    if ocr.is_blank(img):
+        db.update(r["id"], status="blank", image_path=save_picture(r, img))
         db.log(r["project_id"], r["id"], "OCR", "blank_page")
         return
-    res = ocr.read(img)
-    f = {k: ("" if v is None and k in TEXT else v) for k, v in res["fields"].items()}
-    db.update(r["id"], **f, image_path=rel, phash=ocr.phash(img), confidence=res["confidence"], flags=res["flags"],
-              suggestions=res["suggestions"], ocr_text=res["text"], status="review")
-    db.log(r["project_id"], r["id"], "OCR", "read", "", "", json.dumps({k: v for k, v in f.items() if v not in ("", None)}, ensure_ascii=False))
-    find_duplicates(r["id"])
+    sheet = ocr.look(img)                                   # the page turned upright, with its lines of print
+    rel = save_picture(r, sheet.img)
+    if r["page"] > 1 and (first := head_of(r)) and ocr.goes_on(first["ocr_text"], sheet.text):
+        join(r, first, sheet, rel)
+        return
+    save_reading(r, ocr.read_sheets([sheet]), image_path=rel, phash=ocr.phash(sheet.img))
+
+
+def head_of(r):
+    """The receipt that began on an earlier page of the same file and has not been touched by a person yet."""
+    return db.one("SELECT * FROM receipts WHERE original_path=? AND page<? AND status='review' AND part_of IS NULL ORDER BY page DESC LIMIT 1", r["original_path"], r["page"])
+
+
+def join(r, first, sheet, rel):
+    """A further page of the same invoice: all its pages are read together and give one receipt."""
+    db.update(r["id"], status="part", image_path=rel, part_of=first["id"], ocr_text=sheet.text, phash=ocr.phash(sheet.img))
+    db.log(r["project_id"], r["id"], "OCR", "further_page", "", "", f"#{first['id']}")
+    pages = [x["page"] for x in db.q("SELECT page FROM receipts WHERE id=? OR part_of=? ORDER BY page", first["id"], first["id"])]
+    if db.one("SELECT COUNT(*) n FROM audit WHERE receipt_id=? AND action='edited'", first["id"])["n"]:
+        return                                              # a person has already worked on it: nothing is overwritten
+    sheets = [sheet if n == r["page"] else ocr.look(page_image(db.DATA / r["original_path"], n)) for n in pages[:ocr.MOST_PAGES]]
+    save_reading(first, ocr.read_sheets(sheets), pages=len(pages))
 
 
 def worker():
@@ -249,7 +278,7 @@ def find_duplicates(rid):
     r = receipt(rid)
     norm = lambda s: "".join(ch for ch in (s or "").upper() if ch.isalnum())
     current = {}
-    for o in db.q("SELECT * FROM receipts WHERE id<>? AND status NOT IN ('queued','processing','blank','error')", rid):
+    for o in db.q("SELECT * FROM receipts WHERE id<>? AND status NOT IN ('queued','processing','blank','error','part')", rid):
         why = []
         if r["sha256"] == o["sha256"]:
             why.append("same_file")
@@ -287,6 +316,18 @@ def image(rid):
     return send_file(db.DATA / r["image_path"], max_age=0)
 
 
+@app.get("/api/receipts/<int:rid>/sheet")
+def data_sheet(rid):
+    """Everything read from one document, as PDF."""
+    r = receipt(rid)
+    if not r["image_path"] or r["status"] in ("queued", "processing", "blank", "part"):
+        return bad("not_allowed", 409)
+    path = sheet.generate(r, request.args.get("lang", "sw"))
+    data = path.read_bytes()
+    path.unlink()                                  # made anew each time, so it can never be out of date
+    return send_file(io.BytesIO(data), mimetype="application/pdf", download_name=f"hati_{rid}.pdf")
+
+
 @app.get("/api/receipts/<int:rid>/original")
 def original(rid):
     r = receipt(rid)
@@ -305,7 +346,7 @@ def clean(field, v):
     if field == "date" and v:
         v = datetime.strptime(v, "%d/%m/%Y" if "/" in v else "%Y-%m-%d").strftime("%Y-%m-%d")
     if field == "currency":
-        v = v.upper()[:3] or "TZS"
+        v = v.upper()[:3]                              # left blank it stays blank, and the receipt cannot be approved: shillings are never assumed
     if field == "kind" and v not in ("receipt", "transfer"):
         raise ValueError(field)
     if field == "txn_time" and v:
@@ -351,7 +392,7 @@ def act(rid, action):
             return bad("not_in_review", 409)
         save_fields(r, body().get("fields") or {}, who)
         r = view(receipt(rid))
-        if r["currency"] != "TZS":
+        if r["currency"] not in ("", "TZS"):
             return bad("not_tzs", 409)
         if r["hard"]:
             return bad(r["hard"][0], 409, problems=r["hard"])
@@ -359,6 +400,9 @@ def act(rid, action):
             return bad("open_duplicate", 409)
         if r["soft"] and not body().get("confirmed"):
             return bad("confirm_needed", 409, problems=r["soft"])
+        if not r["currency"]:                                          # "currency_not_printed" was confirmed by this person just now
+            db.update(rid, currency="TZS")
+            db.log(r["project_id"], rid, who, "edited", "currency", "", "TZS")
         db.update(rid, status="approved", approved_by=who, approved_at=db.now())
         db.log(r["project_id"], rid, who, "approved", "", "", f"TZS {report.money(r['amount'])}" + (f" (confirmed: {', '.join(r['soft'])})" if r["soft"] else ""))
     elif action == "reject" and r["status"] in ("review", "error", "blank"):
