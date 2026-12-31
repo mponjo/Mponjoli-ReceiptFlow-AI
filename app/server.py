@@ -240,14 +240,16 @@ def head_of(r):
 
 
 def join(r, first, sheet, rel):
-    """A further page of the same invoice: all its pages are read together and give one receipt."""
-    db.update(r["id"], status="part", image_path=rel, part_of=first["id"], ocr_text=sheet.text, phash=ocr.phash(sheet.img))
+    """A further page of the same invoice: all its pages are read together and give one receipt.
+
+    The page counts as finished only after that: until then nobody may take the first page's figures, or its PDF, for the whole invoice."""
+    db.update(r["id"], image_path=rel, part_of=first["id"], ocr_text=sheet.text, phash=ocr.phash(sheet.img))
     db.log(r["project_id"], r["id"], "OCR", "further_page", "", "", f"#{first['id']}")
     pages = [x["page"] for x in db.q("SELECT page FROM receipts WHERE id=? OR part_of=? ORDER BY page", first["id"], first["id"])]
-    if db.one("SELECT COUNT(*) n FROM audit WHERE receipt_id=? AND action='edited'", first["id"])["n"]:
-        return                                              # a person has already worked on it: nothing is overwritten
-    sheets = [sheet if n == r["page"] else ocr.look(page_image(db.DATA / r["original_path"], n)) for n in pages[:ocr.MOST_PAGES]]
-    save_reading(first, ocr.read_sheets(sheets), pages=len(pages))
+    if not db.one("SELECT COUNT(*) n FROM audit WHERE receipt_id=? AND action='edited'", first["id"])["n"]:       # what a person has worked on is not overwritten
+        sheets = [sheet if n == r["page"] else ocr.look(page_image(db.DATA / r["original_path"], n)) for n in pages[:ocr.MOST_PAGES]]
+        save_reading(first, ocr.read_sheets(sheets), pages=len(pages))
+    db.update(r["id"], status="part")
 
 
 def worker():

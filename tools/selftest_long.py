@@ -68,5 +68,20 @@ check("another invoice number is another document", not ocr.goes_on(one, two.rep
 check("a second copy that begins at page 1 is a document of its own", not ocr.goes_on(one, one))
 check("a page that skips one is not joined", not ocr.goes_on(one, two.replace("Page: 2", "Page: 3")))
 check("'Page 2 of 3' is joined as before", ocr.goes_on("INVOICE 7000123 Page 1 of 3", "INVOICE 7000123 Page 2 of 3"))
+from app import server  # noqa: E402
+seen, state = [], {}
+real = server.db.update, server.db.log, server.db.q, server.db.one, server.page_image, server.save_reading, ocr.look, ocr.read_sheets
+server.db.update = lambda i, **k: (state.update(k), seen.append(k.get("status")))
+server.db.log = lambda *a: None
+server.db.q = lambda *a: [{"page": 1}, {"page": 2}]
+server.db.one = lambda *a: {"n": 0}
+server.page_image = lambda *a: None
+ocr.look, ocr.read_sheets = (lambda im: None), (lambda s: len(s))
+server.save_reading = lambda first, res, **k: seen.append(("whole invoice read", res, state.get("status")))
+try:
+    server.join({"id": 2, "page": 2, "project_id": 1, "original_path": "x.pdf"}, {"id": 1}, ocr.Sheet(small, None, None), "x.jpg")
+finally:
+    server.db.update, server.db.log, server.db.q, server.db.one, server.page_image, server.save_reading, ocr.look, ocr.read_sheets = real
+check("a further page is finished only after the whole invoice was read", seen == [None, ("whole invoice read", 2, None), "part"])
 print("All YES" if not bad else f"{bad} NO")
 sys.exit(bool(bad))
