@@ -221,7 +221,8 @@ WEEKDAY = re.compile(r"(?<![A-Za-z])(" + "|".join(sorted((n for s in WEEKDAYS fo
 
 def which_order(text, currency):
     """Is 03/09/2018 the 3rd of September or the 9th of March? Another date on the same paper that allows one reading only decides; else the country."""
-    pairs = [(int(a), int(b)) for a, b in re.findall(r"(?<!\d)(\d{1,2})[-/](\d{1,2})[-/](?:19|20)?\d\d(?!\d)", text)]
+    pairs = [(int(a), int(b)) for a, b in re.findall(r"(?<![\dA-Za-z/-])(\d{1,2})[-/](\d{1,2})[-/](?:19|20)?\d\d(?![\d/-])", text)]
+    pairs = [(a, b) for a, b in pairs if 0 < a <= 31 and 0 < b <= 31]
     m, d = sum(b > 12 >= a for a, b in pairs), sum(a > 12 >= b for a, b in pairs)
     if m != d:
         return m > d
@@ -264,6 +265,7 @@ def all_dates(rows, month_first):
     account = sum(bool(re.match(r"\W*\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\s+\S", r.text)) and any(f.dec for f in figures(r.text)) for r in rows) >= 4          # every line of a hotel account begins with a date
     for i, r in enumerate(rows):
         t = re.sub(r"(?<=\d)[oO](?=\d|/|-)|(?<=[/-])[oO](?=\d)", "0", r.text)
+        t = re.sub(rf"((?:{_M})[A-Z]*[\s,./'-]{{0,3}}20[0-4]\d)(?=\d\d:\d\d)", r"\1 ", t, flags=re.I)                                 # '15-Aug-201612:01'
         t = re.sub(r"(\d\d:[0-5]\d:[0-5]\d)(?=\d{1,2}/\d{1,2}/\d\d)", r"\1 ", t)                                           # '19:51:5910/11/2018'
         t = re.sub(r"\bJ(u|U)1(?=[ .]?\d)", r"J\1l", re.sub(r"(?<=[\d/-])[lI|](?=[\d/-])", "1", t))
         seen = set()
@@ -291,6 +293,7 @@ def all_dates(rows, month_first):
                             before = t[max(0, m.start() - 26):m.start()]
                             score = 3 * bool(re.search(r"\bDATE|\bDT\b|DATED|TAREHE", t[:m.start() + 1], re.I)) + 2 * bool(re.search(r"\d\d?:\d\d", t)) - 5 * bool(NOT_DATE.search(before))
                             score += 1 * (y >= 2000) - 1.5 * (kind == "Mdy" and len(c) == 2 and "'" not in m[0] and not re.search(r"\s", m[0])) - 2 * (len(c) == 2 and kind == "num" and "." in m[0]) + 3 * bool(DATE_LABEL.search(before))
+                            score += 1.5 * bool(re.search(r"(?:^|(?<!ARRIVAL)(?<!DEPARTURE)(?<!PRINT)(?<!PRINTED)(?<!DUE)(?<!DELIVERY)\s)DATE\W*$", before, re.I))
                             score -= 5 * bool(re.search(r"\bARRIV\w*|\bCHECK.?IN\b|\bC/I\b", before, re.I)) + 1 * bool(re.search(r"\bDEPART\w*|\bCHECK.?OUT\b|\bC/O\b", before, re.I))
                             score += 2 * (len(re.sub(r"\W", "", TIME.sub("", t[:m.start()] + " " + t[m.end():]))) <= 2)              # the date alone, as printed when the bill was made
                             if re.match(r"\s*(?:-|–|TO\b|THRU\b)\s*(?:\d{1,2}[/.-]\d|\d{1,2} ?[A-Z]{3}|[A-Z]{3,9} ?\d)", t[m.end():], re.I) or re.search(r"(?:[/.-]|[A-Z]{3},? ?)\d{2,4}\s*(?:-|–|TO|THRU)\s*$", t[:m.start()], re.I):
@@ -688,8 +691,34 @@ def one_digit_off(rows, read, sums, left, items_sum):
     return hit.pop() if len(hit) == 1 else None
 
 
+def level(rows, items_sum):
+    """'Total Amount:' / 'Includes TAX: 75.00' / 'Amount Due: 6.82' / '75.00': on a crooked paper every figure stands one line too low. Moved up only when the goods then make the total."""
+    for a in range(len(rows) - 2):
+        t = plain(tidy(rows[a].text))
+        if figures(t) or not total_label(rows[a], t)[0]:
+            continue
+        b, got = a + 1, []
+        while b < len(rows) and letters(rows[b].text) >= 3 and len(f := [x for x in figures(rows[b].text) if x.dec]) == 1:
+            got.append(rows[b].cells[-1]["t"])
+            b += 1
+        if got and b < len(rows) and letters(rows[b].text) == 0 and len(f := [x for x in figures(rows[b].text) if x.dec]) == 1 and figures(got[0]):
+            got.append(rows[b].text)
+            if (v := figures(got[0])[-1].v) and v == f[0].v and v in (items_sum, sum(g[-1].v for r in rows[:a] if (g := [x for x in figures(r.text) if x.dec]))):
+                out = list(rows)
+                for k, g in enumerate(got):
+                    q = copy.copy(rows[a + k])
+                    own = [c for c in q.cells if not (k and c is q.cells[-1])] or q.cells
+                    q.cells = [dict(c) for c in own] + [dict(rows[b].cells[-1], t=g)]
+                    q.text = " ".join(c["t"] for c in q.cells)
+                    out[a + k] = q
+                del out[b]
+                return out
+    return rows
+
+
 def settle_money(rows, items_sum=None, wide=False):
     """Chooses total, subtotal and tax. Returns (fields, proof, candidates)."""
+    rows = level(rows, items_sum)
     m, used, whole = money_rows(rows, wide)
     val = lambda k: [f.v for _, f, _ in m[k]]
     for x in list(m["total"]):                                      # 'Total 365.00', then taxes and rounding, then 'Net Amount 393.00': the first is the sum of the goods
@@ -907,6 +936,12 @@ def settle_money(rows, items_sum=None, wide=False):
         if any((TAXES.search(r.text) or "%" in r.text) and re.search(rf"(?<!\d)(?:{d // 100 or '0?'}\W?{d % 100:02d}|{d})\s*[A-Z]?$", r.text) for r in rows):
             out["vat"] = d
             proof = proof | {"sum"}
+    if out["amount"] and out["subtotal"] is None and out["vat"] is None:                # 'Base 74,73  10,00  7,47' above a total of 82.20
+        for r in rows:
+            f = [x.v for x in (Fig(m_, 0, 1) for m_ in MONEY.finditer(tidy(r.text))) if x.dec]
+            if len(f) in (3, 4) and f[0] + f[2] == out["amount"] and 0 < f[1] < 4000 and abs(f[0] * f[1] / 10000 - f[2]) <= 1:
+                out["subtotal"], out["vat"], proof = f[0], f[2], proof | {"sum"}
+                break
     if out["subtotal"] is None and out["vat"] and out["amount"] and out["amount"] - out["vat"] in everything:          # 'Items 8.60, tax .71, total 9.31'
         out["subtotal"] = out["amount"] - out["vat"]
     if out["vat"] is None and val("tax") and all(v == 0 for v in val("tax")):
@@ -973,6 +1008,8 @@ def find_number(rows):
             c.append((4 - 0.01 * i, m[1] or m[2]))
         elif m := re.fullmatch(r"\W*([A-Z]{3,}-[A-Z]{1,3}\d{8,})\W*", r.text.strip()):                      # 'BUTLERY-ST251008000078' in a line of its own
             c.append((3 - 0.01 * i, m[1]))
+        elif m := re.fullmatch(r"\W*GUESTS?\W*\d{1,2}\W+(\d{5,7})\W*", t, re.I):                              # 'Guests: 2   2060012': the number of the check on the right
+            c.append((4 - 0.01 * i, m[1]))
         elif i > 2 and (m := re.search(r"\b\d\d[-/]\d\d[-/](?:20)?\d\d\s+\d\d:\d\d\s+(\d{6})$", t.strip())):                      # cash registers: date, time and the running number of the receipt
             c.append((2.5 - 0.01 * i, m[1]))
         elif i > 2 and (m := re.search(r"(?:^\W*(?:CLERK|CASHIER|STAFF|REG)\W*\d+|\d\d[/.-]\d\d[/.-]\d{2,4})\s+N[O0]\s*[.:#]+\s*([A-Z]{0,3}-?\d{4,})$", r.text.strip(), re.I)):          # 'CLERK 01 No.00154', '30/03/2018 No. CS-20322'
@@ -1037,7 +1074,7 @@ def clean_name(t):
 BRANDS = [(n, rx(p)) for n, p in (("Petro-Canada", r"\bPETRO[- ]?CANADA\b"), ("Shell", r"\bSHELL\b"), ("Esso", r"\bESSO\b"), ("Chevron", r"\bCHEVRON\b"), ("Exxon", r"\bEXXON\b"), ("IndianOil", r"\bINDIAN ?OIL\b"), ("Bharat Petroleum", r"\bBHARAT PETROLEUM\b"),
           ("BP", r"\bBP\b"), ("Caltex", r"\bCALTEX\b"), ("Petronas", r"\bPETRONAS\b"), ("Sunoco", r"\bSUNOCO\b"), ("Texaco", r"\bTEXACO\b"), ("Marathon", r"\bMARATHON\b"), ("Valero", r"\bVALERO\b"), ("Citgo", r"\bCITGO\b"), ("Total", r"\bTOTAL ?ENERGIES\b"), ("Puma Energy", r"\bPUMA ENERGY\b"), ("Oryx", r"\bORYX\b"), ("Lake Oil", r"\bLAKE OIL\b"))]
 # lines at the top of a receipt that tell about the sale, never who sold
-DETAIL = rx(r"^\W*(?:VCH|BKG)\b|^\W*(?:(?:QTY|QUANTITY|PRICE|SUB\W?TOTAL|AMOUNT|ITEMS?|DESCRIPTION|UNIT|RATE|PRODUCTS?|TOTAL|ORDERED|DEPT|SKU|CODE|PRIX|QTE|PRDT)\W*)+$|^\W*(?:TBL|TABLE|TAB|GUESTS?|GST|SEATS?|COVERS?|PTY|PARTY|SERVER|STAFF|WAITER|HOST|CASHIER|COUNTER|NAME|CHECK|CHK|ORDER|RECEIPT|TICKET|BILL|DOCKET|ASSOC\w*|STORE|REGISTER|CLERK|OPERATOR|OP|USER|REPRINT|DEALER|TRANSACTION|TRANS|MR|CAPTAIN)\b\W*(?:ID|NO|NAME|#)?\W*[:#]"
+DETAIL = rx(r"^\W*HMS ?HOST\W*#\w+|^\W*(?:VCH|BKG)\b|^\W*(?:(?:QTY|QUANTITY|PRICE|SUB\W?TOTAL|AMOUNT|ITEMS?|DESCRIPTION|UNIT|RATE|PRODUCTS?|TOTAL|ORDERED|DEPT|SKU|CODE|PRIX|QTE|PRDT)\W*)+$|^\W*(?:TBL|TABLE|TAB|GUESTS?|GST|SEATS?|COVERS?|PTY|PARTY|SERVER|STAFF|WAITER|HOST|CASHIER|COUNTER|NAME|CHECK|CHK|ORDER|RECEIPT|TICKET|BILL|DOCKET|ASSOC\w*|STORE|REGISTER|CLERK|OPERATOR|OP|USER|REPRINT|DEALER|TRANSACTION|TRANS|MR|CAPTAIN)\b\W*(?:ID|NO|NAME|#)?\W*[:#]"
             r"|^\W*TB[1I]\b|^\W*(?:CHK|CHECK)\W*\d+\W*$|^\W*(?:RESTAURANT|STORE|SHOP|BRANCH|OUTLET) (?:NUMBER|NO|NR)\b"
             r"|^\W*(?:TBL|TABLE|COUNTER|SEAT|STAFF|GUESTS?|COVERS?)\W*\d|^\W*(?:\w+ )?(?:ACCT|ACCOUNT)\W*(?:#|$)|^\W*(?:(?:OPENED|P?RINTED|CREATED|SERVED|PREPARED|CLOSED) BY|SUGGESTED|POSTED|OPERATED BY|HAVE A (?:\w+ )?DAY|WEB ?SITE|E-?MAIL|GSTI?N|BOOKING REF\w*|NO SERVER|BOOKING (?:COMPLETE|CONFIRM\w*)|RECEIPT DETAILS?|APPROVED|CANCELL?ED|ENTERED|VALIDATION|SALES ?(?:CONSULTANT|PERSON|MAN|REP|RECEIPT|SLIP|INVOICE)|TRANSACTION (?:ID|RECEIPT|DETAILS)|ITEMS ORDERED|CUSTOMER (?:BILLING|RECEIPT)|YOU|YOUR|EXCELLENCE|EAT.?IN|DINE.?IN|TAKE.?(?:OUT|AWAY)|TO.?GO)\b"
             r"|^\W*(?:MON|TUE|WED|THU|FRI|SAT|SUN)[A-Z]*\W+[A-Z]{3,9}\W+\d|\b(?:SUMMARY AND RECEIPT|ORDER SUMMARY|SURVEY|BACK OF RECEIPT|YOUR CHANCE|TO WIN|EXPERIENCE AND|SATISFACTION|SONDAGE|YOUR NEXT|NEXT PURCHASE|FROM PURCHASE|GET A FREE|FREE GIFT|SHARE YOUR|TELL US|FEEDBACK|LOG.?ON TO)\b")
@@ -1045,6 +1082,8 @@ PAYEE = rx(r"\b(?:REMIT(?:TANCE)? (?:TO|ADDRESS)|REMIT PAYMENTS? TO|SEND PAYMENT
 BUYER = rx(r"\b(?:BILL(?:ED)? TO|SOLD TO|SHIP(?:PED)? TO|BILLING ADDRESS|CUSTOMER(?! ?(?:RECEIPT|COPY|SERVICE|CARE|INVOICE))|ATTN|ATTENTION|TO:|CLIENT|SHIPPED TO|SERVICE ADDRESS|BILL-TO|ADVERTISER(?! (?:CODE|REF))|AGENCY(?! (?:CODE|REF)))\b\W*|^TO\W*$")
 
 
+HOUSES = """CANDLEWOOD STAYBRIDGE MARRIOTT FAIRMONT SHERATON SPRINGHILL FAIRFIELD COURTYARD RESIDENCE RAMADA INTERCONTINENTAL HOLIDAY HOMEWOOD DOUBLETREE RADISSON WYNDHAM NOVOTEL KEMPINSKI SERENA
+MCDONALDS STARBUCKS SUBWAY APPLEBEES CHIPOTLE CHEESECAKE STEAKHOUSE RESTAURANT SUPERMARKET HYPERMARKET PHARMACY WALGREENS SAFEWAY CARREFOUR SHOPPERS WOOLWORTHS SAINSBURYS MORRISONS POUNDLAND ENTERPRISE CONFECTIONERY STATIONERY""".split()
 CHAIN = rx(r"^\W*(?:MARRIOTT|HILTON|CHOICE(?: HOTELS)?|WYNDHAM|IHG|HYATT|BEST WESTERN|ACCOR|EXTENDED(?: STAY)?(?: AMERICA)?|HILTON HONORS|A LUXURY COLLECTION HOTEL|INTERCONTINENTAL HOTELS GROUP)\W*$")
 LODGING = rx(r"\b(?:INN|SUITES?|HOTEL|COURTYARD|RESIDENCE|ESA|FAIRFIELD|HAMPTON|LODGE|RESORT|MOTEL|SLEEP|HOUSE|SPRINGHILL|TOWNEPLACE|DOUBLETREE|GARDEN)\b")
 LABEL_ONLY = rx(r"^\W*(?:(?:RECEIPT|INVOICE|BILL|CHECK|ORDER|FOLIO|TABLE|SLIP|TICKET|TRANS(?:ACTION)?|ACCOUNT|GUEST|ROOM|CASHIER|RENTAL|DOCUMENT|REFERENCE|CONFIRMATION|TERMINAL)\W*)+(?:N[O0]|NUMBER|#|DETAILS?|DATE|NAME|INFORMATION)?\W*$")
@@ -1178,6 +1217,21 @@ def find_vendor(rows):
         up = next((x for x in c[1:] if -x[1] == at - 1 and x[0] > 2.5), None) if 0 < at < len(rows) else None
         if up:
             c.insert(0, (c[0][0], up[1], up[2] + " " + c[0][2]))
+    def spelt(t):                                                    # a sign misread by a letter: the web address or the well-known name has the right spelling
+        k = key(t)
+        for d in sites:
+            if len(d) >= 8 and k != d and SequenceMatcher(None, k[:len(d)], d).ratio() >= 0.9 and len(k) >= len(d) and sum(x != y for x, y in zip(k, d)) == 1:
+                at = [i for i, ch in enumerate(t) if ch.isalnum()]
+                n = next(i for i, (x, y) in enumerate(zip(k, d)) if x != y)
+                return t[:at[n]] + (d[n].upper() if t[at[n]].isupper() else d[n]) + t[at[n] + 1:]
+        def word(m):
+            w = m[0].upper()
+            if w in HOUSES:
+                return m[0]
+            b = next((h for h in HOUSES if abs(len(h) - len(w)) <= 1 and SequenceMatcher(None, w, h).ratio() >= 0.93), None)
+            return m[0] if b is None else b if m[0].isupper() else b.capitalize()
+        return re.sub(r"[A-Za-z]{8,}", word, t)
+    c = [(x[0], x[1], spelt(x[2])) for x in c]
     names = list(dict.fromkeys(x[2] for x in c))
     return (names[0] if names and c[0][0] >= 2.0 else None), names[:3], (c[0][0] if c else 0.0)          # below that it was never right: the person is offered the names instead
 
