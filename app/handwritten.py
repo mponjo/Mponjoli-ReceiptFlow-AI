@@ -15,7 +15,7 @@ rx = lambda p: re.compile(p, re.I)
 FORM = [(w, rx(p)) for w, p in (
     (2.0, r"\bNIMEPOKEA\b|\bTUMEPOKEA\b|\bIMEPOKELEWA\b|\bRECEIVED (?:WITH THANKS )?FROM\b"), (2.0, r"\bKIASI CHA SH\w*|\bTHE SUM OF\b|\bSHILINGI\b|\bKWA MANENO\b|\bAMOUNT IN WORDS\b"), (1.5, r"\bSTAKABADHI\b|\bHATI YA MALIPO\b|\bRISITI\b|\bCASH (?:BILL|SALE|MEMO)\b|\bDELIVERY NOTE\b"),
     (1.5, r"\bKWA AJILI YA\b|\bBEING PAYMENT\b|\bIN RESPECT OF\b|\bMALIPO YA\b"), (1.0, r"\bSAHIHI\b|\bSIGNATURE\b|\bSIGNED\b|\bSIGN\b"), (1.0, r"\bIDADI\b|\bQTY\b|\bBEI\b|\bRATE\b|\bPARTICULARS\b|\bMAELEZO\b"), (0.7, r"\bJUMLA\b|\bTOTAL\b"), (1.0, r"\bTASLIMU\b|\bHUNDI\b|\bCHEQUE NO\b"), (1.0, r"\bBIDHAA ZIKIUZWA\b|\bGOODS ONCE SOLD\b|\bM/S\b|\bNDUGU\b"))]
-NOT_A_FORM = rx(r"\bCASHIER\b|\bTILL\b|\bAPPROVAL\b|\bAUTH ?CODE\b|\bVISA\b|\bMASTERCARD\b|\bCHANGE DUE\b|\bTRA\b.*\bZ ?N(?:O|UMBER)\b|\bEFD\b")
+NOT_A_FORM = rx(r"\bTHANK YOU FOR ORDERING\b|\bSUB ?TOTAL\b\W*[A-Z]{3} \d+\.\d\d|\bCASHIER\b|\bTILL\b|\bAPPROVAL\b|\bAUTH ?CODE\b|\bVISA\b|\bMASTERCARD\b|\bCHANGE DUE\b|\bTRA\b.*\bZ ?N(?:O|UMBER)\b|\bEFD\b")
 LINES = re.compile(r"[.·…_]{4,}")
 TOTAL = rx(r"\b(?:JUMLA(?: KUU)?|TOTAL|GRAND TOTAL|KIASI)\b")
 NUMBER = re.compile(r"(?<![\w.,/-])(\d{1,3}(?:[,. ]\d{3})+|\d{1,9})(?:[./](\d\d)|/=|/-|=|-)?(?![\w,/]|\.\d)")
