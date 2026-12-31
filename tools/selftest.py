@@ -68,6 +68,9 @@ ask("Duplicates are kept, not deleted", len(get()["receipts"]) == 10 and sum(x["
 s = by[("07_total_scratched.jpg", 1)]["id"]
 ask("A blank total cannot be approved", post(f"/api/receipts/{s}/approve", confirmed=True).json["error"] == "missing_amount")
 ask("Approval needs a name", c.post(f"/api/receipts/{s}/approve", json={}, headers=H).json["error"] == "user_required")
+typed = lambda v: c.put(f"/api/receipts/{s}", json={**W, "fields": {"amount": v}}, headers=H).json.get("amount")
+ask("A refund can be typed as -3.13 or (3.13)", typed("-3.13") == typed("(3.13)") == -313)
+ask("A refund is never approved as an expense", post(f"/api/receipts/{s}/approve", confirmed=True).json["error"] == "missing_amount" and typed("") is None)
 bad = post(f"/api/receipts/{fuel}/approve", fields={"amount": "118,000", "subtotal": "100,000", "vat": "1,000"})      # typed, so the rule is tested and not the reading
 ask("Figures that do not add up need an explicit confirmation", bad.status_code == 409 and bad.json["error"] == "confirm_needed")
 post(f"/api/receipts/{fuel}/reject"); post(f"/api/receipts/{fuel}/reopen")
@@ -87,6 +90,7 @@ ask("People can correct and approve; the total is exact", D["total"] == expected
 for lg in ("sw", "en"):
     rep = post(f"/api/projects/{pid}/report", lang=lg)
     ask(f"PDF and Word ({lg}) were created, reopened and match the records", rep.status_code == 200, rep.json.get("error", ""))
+ask("A refund keeps its figures below zero", report.money(-313) == "-3.13" and report.money(-100000) == "-1,000.00" and report.money(5) == "0.05")
 fmts = {(x["fmt"], x["total"], x["count"], x["fingerprint"][:0]) for x in get()["reports"]}
 ask("PDF and Word have the same total and number of receipts", {f[1:] for f in fmts} == {(expected, 7, "")})
 log = c.get(f"/api/projects/{pid}/audit", headers=H).json

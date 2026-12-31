@@ -338,10 +338,11 @@ def clean(field, v):
     if field in ("amount", "subtotal", "vat"):
         if v in (None, ""):
             return None
-        c = ocr.cents(v)
+        below = re.fullmatch(r"\s*(?:-\s*(.+)|\((.+)\))\s*", str(v))          # a refund is printed -3.13 or (3.13)
+        c = ocr.cents((below[1] or below[2]) if below else v)
         if c is None:
             raise ValueError(field)
-        return c
+        return -c if below else c
     v = str(v or "").strip()[:300]
     if field == "date" and v:
         v = datetime.strptime(v, "%d/%m/%Y" if "/" in v else "%Y-%m-%d").strftime("%Y-%m-%d")

@@ -29,7 +29,7 @@ NAVY, LINE, SOFT = "1D3A5F", "C9D2DC", "EEF2F6"
 
 
 def money(c):
-    return f"{c // 100:,}.{c % 100:02d}"
+    return f"{'-' if c < 0 else ''}{abs(c) // 100:,}.{abs(c) % 100:02d}"          # -313 is -3.13, not -4.87
 
 
 def dmy(iso):
