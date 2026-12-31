@@ -267,5 +267,7 @@ check("a gift card pays a part, not the total", paper("Kielelezo Foods", "ALCATE
 check("a shopping card that was bought is no payment", paper("Kielelezo Mart", "P920XL MAG | 14.98 X", "SHOP.CARD | 087458601715 | 10.00 O", "SUBTOTAL | 14.98"), amount=None, subtotal=1498)
 check("balance due with a point", paper("KIELELEZO GRILL", "1 TENDERLOIN | 27.90", "1 PORTERHOUSE | 29.90", "1 ICED LEMON TEA | 2.00", "BAL.DUE | 59.80"), amount=5980)
 check("a stroke with a speck in the day", paper("KIELELEZO ROCKETS", "Seattle, WA 98101", "Server:Marcos | 02,/22/2014", "Total | 28.65"), date="2014-02-22")
+check("the company line under its sign", paper("KIELELEZO DUKA KUBWA SDN. BHD", "Lot 6, Jalan Batai", "TOTAL | 81.00"), vendor="KIELELEZO DUKA KUBWA SDN. BHD")
+check("figures read in place of letters in a name", paper("Welcome to Chick-f11-A", "Nashville, TN", "TOTAL | 7.16"), vendor="Chick-fil-A")
 check("nothing is invented", paper("DUKA LA MFANO", "TAREHE: 14/11/2026", "SUKARI", "JUMLA", "ASANTE"), amount=None, receipt_no=None)
 sys.exit(1 if bad else print("  All YES"))

@@ -384,8 +384,10 @@ _plain = lambda t: re.sub(r"[^A-Z0-9]", "", str(t).upper())
 LOOK_TWICE = ("date", "receipt_no", "amount", "subtotal", "vat")
 
 
-def second_reading(big, quad, k):
-    """Three more readings of one piece of print: two by the main reader from other pictures of it, one by Tesseract."""
+def second_reading(big, quad, k, name=False):
+    """Three more readings of one piece of print: two by the main reader from other pictures of it, one by Tesseract. A name is read from six pictures instead."""
+    if name:
+        return layout.read_name(big, quad, k)
     texts, grey = layout.read_again(big, quad, k)
     try:
         t = pytesseract.image_to_string(cv2.copyMakeBorder(grey, 14, 14, 14, 14, cv2.BORDER_REPLICATE), lang="eng", config="--psm 7").strip()
@@ -455,9 +457,22 @@ def seek(res, rows, again):
         res["flags"].append("read_twice_date")
 
 
+def by_letter(name, readings):
+    """'Diapond Sas' among 'Diasond Gas', 'Diamond Gas': each letter as most readings have it. Only when two letters or more change; one alone is as often wrong as right."""
+    same = [x for x in readings if len(x) == len(name)]
+    if len(same) < 4:
+        return None
+    out = ""
+    for i, ch in enumerate(name):
+        best, n = Counter(x[i] for x in same).most_common(1)[0]
+        out += best if 2 * n > len(same) and best.isalpha() and ch.isalpha() else ch
+    return out if sum(a.lower() != b.lower() for a, b in zip(out, name)) >= 2 else None
+
+
 def confirm(res, rows, again):
     """Reads the date, the number and the amounts a second time, each from new pictures of the same print and with another reader.
-    again(cell, page) -> [text, ...]. When the readings differ the field is marked uncertain, and the other reading is offered to the person."""
+    again(cell, page) -> [text, ...]. When the readings differ the field is marked uncertain, and the other reading is offered to the person.
+    The first reading stays: on 2,700 receipts the later ones were seldom the better ones."""
     f, conf, sugg, flags = res["fields"], res["confidence"], res["suggestions"], res["flags"]
     votes = {}
     seek(res, rows, again)
@@ -495,20 +510,22 @@ def confirm(res, rows, again):
         best, n = other.most_common(1)[0]
         if k in ("amount", "subtotal", "vat") and conf.get(k) == "high":          # arithmetic on the paper has already proved it
             continue
-        if n > yes and k in ("date", "receipt_no"):
-            f[k], best = best, v
         conf[k] = "low"
         sugg[k] = [x for x in dict.fromkeys([best] + list(other) + (sugg.get(k) or [])) if x != f[k]][:3]
         flags.append("read_twice_" + k)
-    if f.get("vendor"):                                 # a name: the wording on which most readings agree
+    if f.get("vendor"):                                 # a name read with doubt: four of six new pictures must agree on another wording
         n = _plain(f["vendor"])
-        c = next(((c, getattr(r, "page", 1)) for r in rows[:30] for c in r.cells if "q" in c and len(n) >= 6 and n in _plain(c["t"])), None)
-        if c:
-            names = [f["vendor"]] + [v for v in (printed.clean_name(t) for t in again(*c)) if len(_plain(v)) >= 0.7 * len(n)]
-            best = Counter(_plain(v) for v in names).most_common(1)[0]
-            if best[0] != n and best[1] >= 2 and SequenceMatcher(None, best[0], n).ratio() >= 0.7:
-                f["vendor"] = next(v for v in names if _plain(v) == best[0])
-                sugg["vendor"] = [names[0]] + [v for v in (sugg.get("vendor") or []) if v != f["vendor"]][:2]
+        c = next(((c, getattr(r, "page", 1)) for r in rows[:30] for c in r.cells if "q" in c and len(n) >= 3 and n == _plain(printed.clean_name(c["t"]))), None)
+        if c and c[0]["c"] < 0.95:
+            names = [printed.clean_name(t) for t in again(*c, name=True) if t.strip()]
+            best = Counter(_plain(v) for v in names if v).most_common(1)
+            if best and best[0][0] != n and best[0][1] >= 4 and len(best[0][0]) >= 3 and SequenceMatcher(None, best[0][0], n).ratio() >= 0.5:
+                new = next(v for v in names if _plain(v) == best[0][0])
+            else:
+                new = by_letter(f["vendor"], names)
+            if new:
+                old, f["vendor"] = f["vendor"], new
+                sugg["vendor"] = [old] + [v for v in (sugg.get("vendor") or []) if v != f["vendor"]][:2]
     res["votes"] = votes
     return res
 
@@ -583,10 +600,10 @@ def read_sheets(sheets):
     res = understand(rows, shape)
     big = {}
 
-    def again(cell, page):
+    def again(cell, page, name=False):
         if page not in big:
             big[page] = layout.upright_picture(sheets[page - 1].img, 0)
-        return second_reading(big[page], cell["q"], big[page].shape[1] / sheets[page - 1].shape[1])
+        return second_reading(big[page], cell["q"], big[page].shape[1] / sheets[page - 1].shape[1], name)
     return confirm(res, rows, again)
 
 

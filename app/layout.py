@@ -236,5 +236,19 @@ def read_again(big, quad, k):
     return out, grey
 
 
+def read_name(big, quad, k):
+    """The same piece of print read from six other pictures of it: wide, narrow, more contrast, smoothed, black and white, half the size."""
+    grey = cv2.cvtColor(cut(big, quad, k, 0.2), cv2.COLOR_BGR2GRAY)
+    _, two = cv2.threshold(cv2.GaussianBlur(grey, (0, 0), 1.0), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    others = [cv2.createCLAHE(2.0, (4, 4)).apply(grey), cv2.GaussianBlur(grey, (0, 0), 1.6), two, cv2.resize(grey, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)]
+    out = []
+    for im in [cut(big, quad, k, 0.35), cut(big, quad, k, 0.15)] + [cv2.cvtColor(g, cv2.COLOR_GRAY2BGR) for g in others]:
+        reader = engine()
+        with _busy:
+            o = reader(im, use_det=False, use_cls=False, use_rec=True)
+        out.append((o.txts[0] if o is not None and o.txts else "") or "")
+    return out
+
+
 def read_rows(img):
     return read_page(img)[0]

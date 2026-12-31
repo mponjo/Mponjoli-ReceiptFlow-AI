@@ -138,16 +138,16 @@ class Again:
     def __init__(self, path, pages):
         self.path, self.pages, self.big, self.f = path, pages, {}, None
 
-    def __call__(self, cell, page):
+    def __call__(self, cell, page, name=False):
         from app import ocr, server
         if self.f is None:
             self.f = CACHE / (ocr_version() + "_again") / (hashlib.sha256(self.path.read_bytes()).hexdigest()[:20] + ".json")
             self.known = json.loads(self.f.read_text(encoding="utf-8")) if self.f.exists() else {}
-        key = f"{page}:" + ",".join(str(int(x)) for x in cell["q"].ravel())
+        key = f"{page}:" + ",".join(str(int(x)) for x in cell["q"].ravel()) + (":name" if name else "")
         if key not in self.known:
             if page not in self.big:
                 self.big[page] = ocr.layout.upright_picture(server.page_image(self.path, page), self.pages[page - 1]["turns"])
-            self.known[key] = ocr.second_reading(self.big[page], cell["q"], self.big[page].shape[1] / self.pages[page - 1]["shape"][1])
+            self.known[key] = ocr.second_reading(self.big[page], cell["q"], self.big[page].shape[1] / self.pages[page - 1]["shape"][1], name)
             self.f.parent.mkdir(parents=True, exist_ok=True)
             self.f.write_text(json.dumps(self.known, ensure_ascii=False), encoding="utf-8")
         return self.known[key]

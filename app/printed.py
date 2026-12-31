@@ -1635,6 +1635,11 @@ def clean_name(t):
     t = re.sub(r"^((?:\S+\s+){2,}\S*[A-Za-z]{2}\s+)H(\d{2,4})$", r"\1#\2", t)                                      # 'BED BATH & BEYOND H82' is #82
     t = re.sub(r"(?<=[A-Za-z]{4})\W*#\s?\d{3,}(?:-\d)?\s+(?:PHONE|TEL|PH)\b.*$|\s+(?:CIF|NIF)\b\W.*$", "", t, flags=re.I)                       # 'Subway#4415-0 Phone 401-785-9222'
     t = re.sub(r"\b([A-Z][a-z]{1,3})11\b", r"\1ll", t)                                                                 # 'Cape Hi11'
+    t = re.sub(r"(?<=[A-Z]{4})(SDN\.? ?BHD)\b", r" \1", t)                                                          # 'GROCERSDN. BHD'
+    t = re.sub(r"\bChick-f[1Iil|]{2}-A\b", "Chick-fil-A", t)
+    t = re.sub(r"\b([Gg])ri(?:11|1l|l1)(?=\b|&|s\b)", r"\1rill", t)                                                  # 'gri11&sushi Bar'
+    if (m := re.fullmatch(r"\W*L[CG]\s?(W[A-Za-z1]{4,8})\W*", t)) and SequenceMatcher(None, m[1].upper(), "WAIKIKI").ratio() >= 0.65:
+        return "LC WAIKIKI"
     t = re.sub(r"\bTOYS\W+\w\W+US\b", 'TOYS "R" US', t, flags=re.I)                                                # the R stands the wrong way round
     t = re.sub(r"\b(?=[A-Za-z1]*[a-z])(?=(?:1*[A-Za-z]){3})[A-Z][A-Za-z1]*1[A-Za-z1]*\b", lambda m: re.sub(r"(?<=[aeioulAEIOU])1|1(?=[aeiou])", "l", m[0].replace("11", "ll")).replace("1", "i"), t)          # a printer of dots: 'Uch1 Da11as'
     t = re.sub(r"\s+(?:19|20)\d{10}(?:\s*\(.*)?$", "", t)                                                  # 'BBT HOTEL SDN BHD 200601022028 (741781-P)'
@@ -1935,6 +1940,21 @@ def find_vendor(rows):
         c.insert(0, (3.0, -98, "Kentucky Fried Chicken"))
     if c and (m := re.fullmatch(r"(?:www\.)?([a-z]{5,})\.(?:com|net|org)", c[0][2])):                                  # 'farfashanyc.com' in a line of its own, and no other name
         c.insert(0, (c[0][0], c[0][1], re.sub(r"(?<=\w{5})(?:newyork|nyc|london|paris|losangeles|chicago|toronto)$", "", m[1]).capitalize()))
+    sure = lambda k: max((x["c"] for r in rows for x in r.cells if k and k in key(x["t"])), default=0.0)
+    if c and " " not in c[0][2] and (own := sure(key(c[0][2]))) < 0.9 and len(key(c[0][2])) >= 5:               # 'evnara' was read from the sign, and www.ferraracafe.com is plain print
+        k = key(c[0][2])
+        for d in sites:
+            stem = re.sub(r"(?<=\w{5})(?:cafe|restaurants?|hotels?|bar|grill|kitchen|bakery|pizza|foods?|stores?|shop|online|usa|nyc)$", "", d)
+            if sure(d) >= 0.95 and stem != k and k not in d and abs(len(stem) - len(k)) <= 2 and stem[-3:] == k[-3:] and SequenceMatcher(None, k, stem).ratio() >= 0.6:
+                c.insert(0, (c[0][0], c[0][1], stem.capitalize()))
+                break
+    if c and 0 <= -c[0][1] < len(rows):                                    # "Ber's Independlent Grozer" on the sign, and under it 'BENS INDEPENDENT GROCER SDN. BHD'
+        k = key(c[0][2])
+        for r in rows[-c[0][1] + 1:-c[0][1] + 4]:
+            n = clean_name(r.text)
+            if len(k) >= 10 and COMPANY.search(n) and k not in key(n) and key(n) not in k and sure(key(n)) > sure(k) and SequenceMatcher(None, k, key(n)[:len(k)]).ratio() >= 0.75:
+                c.insert(0, (c[0][0], c[0][1], n))
+                break
     def spelt(t):
         k = key(t)
         if len(k) >= 6 and " " not in t:                             # 'FGRTUNE', and the letters go to fortunehotels.in
