@@ -581,9 +581,22 @@ def page_number(text):
     return tuple(n) if len(n) == 2 and 1 <= n[0] <= n[1] else None
 
 
+PAGE_ALONE = re.compile(r"\bPAGE\W{0,3}(\d{1,2})\s*(?=\n|$)", re.I)
+INVOICE_NO = re.compile(r"\bINVOICE\s*(?:NO|NUM(?:BER)?)?\W{0,3}([A-Z]{0,4}\d[A-Z0-9-]{3,})\b", re.I)
+
+
+def next_leaf(before, text):
+    """'Page: 2' that does not say of how many: it must come after the pages already read, and carry the same invoice number."""
+    a, b = [int(x) for x in PAGE_ALONE.findall(before or "")], PAGE_ALONE.findall(text or "")
+    same = any(re.search(rf"(?<!\d){re.escape(no)}(?!\d)", text or "", re.I) for no in INVOICE_NO.findall(before or ""))
+    return bool(a and b and int(b[-1]) == max(a) + 1 and same)
+
+
 def goes_on(before, text):
     """True when this page belongs to the invoice of the page before: it says 'Page 2 of 3', and what identifies the paper is the same."""
     a, b = page_number(before), page_number(text)
+    if not a and not b:
+        return next_leaf(before, text)
     if not b or b[0] < 2 or (a and a[1] != b[1]):
         return False
     codes = lambda t: {c for c in re.findall(r"\b[A-Z]*\d[A-Z0-9-]{4,}\b", (t or "").upper())}
