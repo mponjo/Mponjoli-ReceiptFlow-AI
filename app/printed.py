@@ -253,7 +253,7 @@ def all_dates(rows, month_first):
                             both = kind == "num" and int(a) <= 12 and int(b) <= 12 and a != b
                             before = t[max(0, m.start() - 26):m.start()]
                             score = 3 * bool(re.search(r"\bDATE|\bDT\b|DATED|TAREHE", t[:m.start() + 1], re.I)) + 2 * bool(re.search(r"\d\d?:\d\d", t)) - 5 * bool(NOT_DATE.search(before))
-                            score += 1 * (y >= 2000) - 2 * (len(c) == 2 and kind == "num" and "." in m[0]) + 3 * bool(DATE_LABEL.search(before))
+                            score += 1 * (y >= 2000) - 1.5 * (kind == "Mdy" and len(c) == 2 and "'" not in m[0] and not re.search(r"\s", m[0])) - 2 * (len(c) == 2 and kind == "num" and "." in m[0]) + 3 * bool(DATE_LABEL.search(before))
                             score -= 5 * bool(re.search(r"\bARRIV\w*|\bCHECK.?IN\b|\bC/I\b", before, re.I)) + 1 * bool(re.search(r"\bDEPART\w*|\bCHECK.?OUT\b|\bC/O\b", before, re.I))
                             score += 2 * (len(re.sub(r"\W", "", TIME.sub("", t[:m.start()] + " " + t[m.end():]))) <= 2)              # the date alone, as printed when the bill was made
                             if re.match(r"\s*(?:-|–|TO\b|THRU\b)\s*(?:\d{1,2}[/.-]\d|\d{1,2} ?[A-Z]{3}|[A-Z]{3,9} ?\d)", t[m.end():], re.I) or re.search(r"(?:[/.-]|[A-Z]{3},? ?)\d{2,4}\s*(?:-|–|TO|THRU)\s*$", t[:m.start()], re.I):
@@ -333,8 +333,8 @@ def rx(p):
 
 
 T = r"(?:T[O0Q]T[AI4]L|TOT[A-Z]{1,2}L|TO[IT1L]TAL)"
-SUBTOTAL = rx(rf"\bSUB\s?[-_.:/]?\s?(?:{T}|TTL|TT[I1L])|\bMDSE ST\b|\bS/{T}|\bSUBT[O0]\w*|\bNET SALES?\b|{T}\s*\(?\s*(?:EXCL|BEFORE|WITHOUT|W/O)|\bTAXABLE (?:VALUE|AMOUNT|AMT)|\bGROSS (?:{T}|AMT|AMOUNT)|\bFOOD {T}|(?<!\d )(?<!\d)\bITEM ?{T}|MERCHANDISE")
-TAXES = rx(r"\b(?:SERVICE ?TAX|SALES? ?TAX|TAX(?:ES)?|TX|VAT|GST|HST|PST|QST|CGST|SGST|IGST|TVA|LEVY)\b(?!\s*(?:INVOICE|REG|ID|NO\b|#|NUMBER|PAYER|OFFICE|DATE|CODE|EXEMPT))|\b(?:TAX|GST|VAT)\d?\b")
+SUBTOTAL = rx(rf"\bSOUS\W?\s?TOT\w*|\bSUB\s?[-_.:/]?\s?(?:{T}|TTL|TT[I1L])|\bMDSE ST\b|\bS/{T}|\bSUBT[O0]\w*|\bNET SALES?\b|{T}\s*\(?\s*(?:EXCL|BEFORE|WITHOUT|W/O)|\bTAXABLE (?:VALUE|AMOUNT|AMT)|\bGROSS (?:{T}|AMT|AMOUNT)|\bFOOD {T}|(?<!\d )(?<!\d)\bITEM ?{T}|MERCHANDISE")
+TAXES = rx(r"\bT\.?P\.?S\b(?!\W*:?\W*\d{6})|\bT\.?V\.?[QO]\b(?!\W*:?\W*\d{6})|\b(?:SERVICE ?TAX|SALES? ?TAX|TAX(?:ES)?|TX|VAT|GST|HST|PST|QST|CGST|SGST|IGST|TVA|LEVY)\b(?!\s*(?:INVOICE|REG|ID|NO\b|#|NUMBER|PAYER|OFFICE|DATE|CODE|EXEMPT))|\b(?:TAX|GST|VAT)\d?\b")
 BAD_TOTAL = rx(rf"\b(?:SAVINGS?|SAVED|ITEMS?|QTY|QUANTITY|POINTS?|DISCOUNTS?|DISC|TAX(?:ES)?(?! ?INCL)|GST(?! ?INCL)|VAT(?! ?INCL)|REWARDS?|UNITS?|PCS|PIECES|COUNT|NUMBER OF|SOLD|COVERS|GUESTS?|WEIGHT|LIT(?:ER|RE)S?|GALLONS?|VOLUME|HOURS?|MILES|YTD|NIGHTS|EXCL\w*|W/O|BEFORE|TIPS?|SERVICE|SAVE)\b")
 GRAND = rx(rf"\bGRAND\s?{T}|\b{T}\s*(?:AMOUNT|AMT|DUE|PAYABLE|PAYMENTS?|TO PAY|INCL\w*|\(?INC|SALES?|CHARGED?|CHARGES|PRICE|COST|BILL|RM|USD|CAD|SGD|AUD|PAID|INVOICE|ORDER|WITH|AFTER|NETT?|ROUNDED|FARE)\b"
            rf"|\b(?:AMOUNT|AMT|BALANCE|PAYMENT|{T})\s*(?:DUE|PAYABLE|PAID|TO PAY|OWING|OWED|CHARGED)\b|^(?:\S{{2,4}} )?\S{{4,10}} DUE\b(?! ?DATE| ON| BY| UPON)|\b(?:NET|NETT|INVOICE|ORDER|BILL|CHECK|CHIT|ROUNDED|FINAL|SALES?|TICKET|FOLIO|FUEL|AMOUNT)\s*[-:]?\s*{T}\b|\bNETT?\s*(?:AMOUNT|AMT|PAYABLE|BILL)\b|\bPLEASE PAY\b|\bNETT? TO PAY\b|\bBILL (?:AMOUNT|AMT)\b|\bCHARGE (?:AMOUNT|AMT)\b|\bPAY THIS AMOUNT\b")
@@ -342,11 +342,11 @@ TOPMOST = rx(rf"\bGRAND\s?{T}|\b{T} (?:BALANCE|AMOUNT) (?:DUE|PAYABLE)\b")
 PLAIN = rx(rf"(?<![A-Z]){T}\b|(?<![A-Z])TOTAL|\bTTL\b|\bTOTL\b|^\W*TOT\b(?=\W)|^\W*TL\b(?=\W)")
 SECOND = rx(r"\bBAL(?:ANCE)?\b|\bFUEL ?SALES?\b|\bSALE(?:\s*AMOUNT|\s*AMT)?\b|\bAM(?:OUN)?T\.?\b|\bCHARGE\b|\bINVOICE\s*:(?=\s*[$£€])|(?<![A-Z])DUE\b(?! ?DATE| ?ON| ?BY| ?UPON)")
 PAYING = rx(r"\b(?:VISA|MASTER\s?CARD|M/?C\b|AMEX|AMERICAN EXPRESS|DISCOVER|DEBIT|CREDIT|INTERAC|EFTPOS|EFT|NETS|PAYPAL|APPLE PAY|CARD|BANK ?CARD|CHECK|CHEQUE|GIFT ?CARD|E-?GIFT|VMCD|TENDER(?:ED)?|PAID|PAYMENT|UPI|PAYNOW|GRABPAY|ALIPAY|E-?WALLET)\b")
-CASH = rx(r"\bCASH\b(?!\s*(?:BACK|IER|BILL|SALE|RECEIPT|MEMO|INVOICE|DISC))|\bTENDER(?:ED)?\b|\bAMOUNT RECEIVED\b|\bRECEIVED\b")
-CHANGE = rx(r"^\W*CG\b|\bCH(?:AN|N)GE?\b(?:\s*DUE)?|\bCASH ?BACK\b|\bBAL(?:ANCE)? ?(?:RETURN|REFUND)")
+CASH = rx(r"\bCONTANT[EI]\b|\bEFECTIVO\b|\bESP[EÈ]CES\b|\bCASH\b(?!\s*(?:BACK|IER|BILL|SALE|RECEIPT|MEMO|INVOICE|DISC))|\bTENDER(?:ED)?\b|\bAMOUNT RECEIVED\b|\bRECEIVED\b")
+CHANGE = rx(r"^\W*(?:RESTO|CAMBIO|RENDU)\b|^\W*CG\b|\bCH(?:AN|N)GE?\b(?:\s*DUE)?|\bCASH ?BACK\b|\bBAL(?:ANCE)? ?(?:RETURN|REFUND)")
 TIP = rx(r"(?<!PRE.)\bTIPS?\b|\bGRATUITY\b")
 SERVICE = rx(r"\bSERVICE(?! ?TAX) ?(?:CHARGE|CHG|CHRG|FEE)?\b|\bSVC\.? ?(?:CHG|CHARGE|CHRG)?\b|\bSER\.? ?CH\w*")
-DELIVERY = rx(r"\b(?:DELIVERY|SHIPPING|FREIGHT|PACK(?:ING|AGING)|HANDLING|POSTAGE)\b(?! ?(?:DATE|TIME|ADDRESS|NOTE|ORDER|TO\b))")
+DELIVERY = rx(r"\b(?:DEL[IL]V[AE]?RY|SHIPPING|FREIGHT|PACK(?:ING|AGING)|HANDLING|POSTAGE)\b(?! ?(?:DATE|TIME|ADDRESS|NOTE|ORDER|TO\b))")
 DISCOUNT = rx(r"\bDISC(?:OUNTS?)?\b|\bCOUPONS?\b|\bPROMO\w*\b|\bSAVINGS?\b|\bREBATE\b|\bLOYALTY\b|\bVOUCHER\b|\bOFF\b")
 ROUND = rx(r"\bROUND(?:ING|ED|OFF|UP)?\b|\bR/?OFF\b|\bRND\b|^\W*ADJUSTMENTS?\b")
 STOPS = rx(r"\bSUGGESTED\b|\bGRATUITY GUIDE\b|\bTIP GUIDE\b|\bTIP TABLE\b|\bTIP CALC|\bFOR YOUR CONVENIENCE\b")
@@ -543,24 +543,38 @@ def money_rows(rows, wide=False):
     return out, used, allow_int
 
 
+PAID_IN = rx(r"\b(?:AMEX|VISA|MASTER\s?CARD|DISCOVER|PAYMENT|DEPOSIT|CASH|CHECK|CHEQUE|CARD|TRANSFER|PAID)\b")
+
+
 def running_balance(rows):
-    """An account whose last column is the balance so far: every line adds its charge to the balance of the line before. Returns the sum of the charges."""
+    """An account whose last column is the balance so far: every line adds its charge to the balance of the line before. Returns the sum of the
+    charges, less those taken back. A deposit paid at the beginning makes the balance start below zero."""
     total = last = n = 0
+    charged = Counter()
     for r in rows:
         fs = [f.v for f in figures(r.text) if f.dec]
         if len(fs) < 2:
             continue
-        if fs[-1] == last + fs[-2] and fs[-2] > 0:
-            total, last, n = total + fs[-2], fs[-1], n + 1
-        elif n and abs(fs[-2]) and fs[-1] == last - abs(fs[-2]):                       # a payment
-            last = fs[-1]
-        elif n >= 3:
-            break
-        elif not n and fs[-1] == fs[-2] > 0:
-            total, last, n = fs[-1], fs[-1], 1
-        else:
+        a, b = fs[-2], fs[-1]
+        if not n:
+            if a != b or not a or (a < 0 and not PAID_IN.search(r.text)):
+                continue
+        elif b == last - abs(a) and a > 0:                                            # a payment printed without a sign
+            a = -a
+        elif b != last + a:
+            if n >= 3:
+                break
             total = last = n = 0
-    return total if n >= 3 else None
+            charged.clear()
+            continue
+        if a > 0:
+            total += a
+            charged[a] += 1
+        elif charged[-a] and not PAID_IN.search(r.text):                              # a charge taken back
+            total += a
+            charged[-a] -= 1
+        last, n = b, n + 1
+    return total if n >= 3 and total > 0 else None
 
 
 def ledger(rows):
@@ -600,6 +614,10 @@ def goods_sum(rows):
 def one_digit_off(rows, read, sums, left, items_sum):
     """'TOTAL 1619' under 14.99 + 1.80, with 20.00 given and 3.21 returned: the total is 16.79. The other figures must prove it in two separate
     ways, and what was read beside the word total may differ from it in one digit only."""
+    named, used, _ = money_rows(rows)
+    lines = [i for k in ("subtotal", "total") for i, _, _ in named[k]]
+    if lines and any(i not in used and any(f.dec and f.v for f in figures(rows[i].text)) for i in range(min(lines), max(lines))):
+        return None                                                               # an amount stands between subtotal and total whose meaning is not known: nothing is proved
     goods = {items_sum, goods_sum(rows)} - {None, 0}
     proved = {v for v, (s, t) in sums.items() if v != s and v > 0 and (v in left or s in goods)}
     if read is not None:
@@ -998,11 +1016,12 @@ def find_vendor(rows):
             sure = any((len(stem) >= 4 and stem in d) or (len(stem) >= 4 and stem.startswith(d)) or (len(d) >= 5 and d in stem) or (len(stem) >= 4 and SequenceMatcher(None, stem, d).ratio() > 0.8) for d in sites)
             sure2 = any(len(stem) >= 4 and (stem in q or (len(q) >= 5 and q in stem) or SequenceMatcher(None, stem, q).ratio() > 0.8) for q in pay)
             first = key(t.split()[0]) if " " in t else ""
-            again = len(stem) >= 5 and any(stem in f or (len(first) >= 6 and first in f) for j, f in enumerate(flat) if j != i)
+            again = len(stem) >= 5 and any(stem in f or (len(first) >= 6 and first in f and not re.match(r"\W*\w+[.,]?\s+[A-Z]{2}\b", rows[j].text)) for j, f in enumerate(flat) if j != i)
             s += 2.5 * sure + 3.0 * sure2 + 1.0 * again
             s += 1.6 * min(1.6 if sure or sure2 or again else 1.1, max(0, max(x["h"] for x in cells) / mid - 1))
             s -= 4.0 * any(id(x) in buyers for x in cells)
             s -= 1.0 * (t.islower() and n_seen == 0) + 4.0 * (i > 0 and bool(re.fullmatch(r"(?:\d+ )?[A-Z][a-z]+ [A-Z]\.?", t)) and not (i + 1 < len(rows) and ADDRESS.search(rows[i + 1].text)))              # 'Jonathan C' is who served, not who sells
+            s -= 5.0 * any(p.search(t) for _, p in DATES) + 2.5 * (len(r.cells) > 1 and i <= 1 and any(p.search(r.text) for _, p in DATES) and bool(TIME.search(r.text)))          # a line with date and time: what the till or the computer prints on top
             s -= 5.0 * bool(re.search(r"\b[A-Z]{2}[.,]?\s?\d{5}(?:-\d{4})?$", t)) + 4.0 * bool(re.match(r"[A-Z][a-z]+\s?:\s?\S", t) and not re.match(r"(?:Store|Shop|Merchant|Seller|Company|Vendor|Restaurant|Hotel)\b", t))              # a town with its postcode; 'Area: Bar'
             s -= 3.0 * (n >= 4 and not trade and any(re.match(re.escape(t) + r"\s*[,.]?\s*[A-Z]{2}[.,]?\s*\d{5}", q.text, re.I) for q in rows[i + 1:i + 6]))          # the town: 'Wadsworth' above 'Wadsworth, OH 44281'
             found = True

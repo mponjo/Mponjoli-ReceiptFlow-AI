@@ -78,5 +78,8 @@ check("date with the year at the end", paper("KIELELEZO SHOP", "DATE : SAT FEB 1
 check("a name in two lines that the web address confirms", paper("Name: | 151 Beach Boulevard", "PO BOX 608 | MFANO", "CANTON | SUITES", "www.mfanosuites.com", "ROOM | 69.00", "TOTAL | 69.00"), vendor="MFANO SUITES")
 check("total and tip paid by card", paper("KIELELEZO CAFE", "Sub Total | $24.99", "Tax | $2.50", "Total | $27.49", "AMEX | $30.24", "Total Tips | $2.75"), amount=3024)
 check("specks before the figures", paper("KIELELEZO FISH KITCHEN", "BREAD | .2.00", "FISH | .21.50", "TOTAL | .23.50"), amount=2350)
+check("hotel account that begins with a deposit", paper("KIELELEZO INN", "Date | Code | Description | Amount | Balance", "11/14/2019 | 911 | AMEX (1049) | ($150.00) | ($150.00)", "11/14/2019 | 100 | ROOM | $60.00 | ($90.00)", "11/14/2019 | 624 | SAFE | $1.50 | ($88.50)", "11/15/2019 | 624 | SAFE | ($1.50) | ($90.00)", "11/15/2019 | 100 | ROOM | $60.00 | ($30.00)", "11/15/2019 | 150 | TAX | $30.00 | $0.00"), amount=15000)
+check("an amount nobody can explain proves nothing", paper("KIELELEZO SHOP", "BEEF | 45.00", "HAM | 55.00", "Subtotal: | 100.00", "Discount: | -50.00", "Dxlwry | 10.00", "Total: | 60.00"), amount=6000)
+check("French receipt", paper("CHEZ KIELELEZO", "JEU 18 DECEMBRE 2014", "POUTINE | $16.50", "SOUS-TOTAL | $16.50", "T.P.S. | $0.83", "T.V.Q. | $1.65", "TOTAL | $18.98"), amount=1898, subtotal=1650, date="2014-12-18", vendor="CHEZ KIELELEZO")
 check("nothing is invented", paper("DUKA LA MFANO", "TAREHE: 14/11/2026", "SUKARI", "JUMLA", "ASANTE"), amount=None, receipt_no=None)
 sys.exit(1 if bad else print("  All YES"))
