@@ -269,5 +269,6 @@ check("balance due with a point", paper("KIELELEZO GRILL", "1 TENDERLOIN | 27.90
 check("a stroke with a speck in the day", paper("KIELELEZO ROCKETS", "Seattle, WA 98101", "Server:Marcos | 02,/22/2014", "Total | 28.65"), date="2014-02-22")
 check("the company line under its sign", paper("KIELELEZO DUKA KUBWA SDN. BHD", "Lot 6, Jalan Batai", "TOTAL | 81.00"), vendor="KIELELEZO DUKA KUBWA SDN. BHD")
 check("figures read in place of letters in a name", paper("Welcome to Chick-f11-A", "Nashville, TN", "TOTAL | 7.16"), vendor="Chick-fil-A")
+check("a known sign with its letters misread", paper("L\u00e8 WAIKIKI", "SALES RECEIPT", "TOTAL | 81.00"), vendor="LC WAIKIKI")
 check("nothing is invented", paper("DUKA LA MFANO", "TAREHE: 14/11/2026", "SUKARI", "JUMLA", "ASANTE"), amount=None, receipt_no=None)
 sys.exit(1 if bad else print("  All YES"))

@@ -1638,7 +1638,7 @@ def clean_name(t):
     t = re.sub(r"(?<=[A-Z]{4})(SDN\.? ?BHD)\b", r" \1", t)                                                          # 'GROCERSDN. BHD'
     t = re.sub(r"\bChick-f[1Iil|]{2}-A\b", "Chick-fil-A", t)
     t = re.sub(r"\b([Gg])ri(?:11|1l|l1)(?=\b|&|s\b)", r"\1rill", t)                                                  # 'gri11&sushi Bar'
-    if (m := re.fullmatch(r"\W*L[CG]\s?(W[A-Za-z1]{4,8})\W*", t)) and SequenceMatcher(None, m[1].upper(), "WAIKIKI").ratio() >= 0.65:
+    if (m := re.fullmatch(r"\W*L[CG\u00c0-\u00ff]\s?(W[A-Za-z1]{4,8})\W*", t)) and SequenceMatcher(None, m[1].upper(), "WAIKIKI").ratio() >= 0.65:
         return "LC WAIKIKI"
     t = re.sub(r"\bTOYS\W+\w\W+US\b", 'TOYS "R" US', t, flags=re.I)                                                # the R stands the wrong way round
     t = re.sub(r"\b(?=[A-Za-z1]*[a-z])(?=(?:1*[A-Za-z]){3})[A-Z][A-Za-z1]*1[A-Za-z1]*\b", lambda m: re.sub(r"(?<=[aeioulAEIOU])1|1(?=[aeiou])", "l", m[0].replace("11", "ll")).replace("1", "i"), t)          # a printer of dots: 'Uch1 Da11as'
