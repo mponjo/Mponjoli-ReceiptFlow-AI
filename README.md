@@ -6,7 +6,7 @@ Mfumo unaosoma picha na PDF za risiti kwenye kompyuta yako (Windows), unakuacha 
 - Risiti za manunuzi: muuzaji, namba ya risiti, tarehe, jumla, VAT, bidhaa moja moja. Mafuta: lita, bei ya lita, na hesabu inakaguliwa.
 - Risiti za benki na simu za kutuma fedha: kiasi, lengo la muamala, mpokeaji, namba ya kumbukumbu (pamoja na QR code), tarehe, saa na hali ya muamala.
 - Risiti za mkono: jina lililochapishwa linajazwa. Kilichoandikwa kwa mkono kinapendekezwa tu, na mtu anakihakiki.
-- Tarehe, namba na kiasi vinasomwa mara ya pili na wasomaji wawili tofauti. Wasipokubaliana, sehemu inawekewa alama ya kutokuwa na uhakika.
+- Tarehe, namba na kiasi vinasomwa tena na wasomaji wawili tofauti. Wasipokubaliana, sehemu inawekewa alama ya kutokuwa na uhakika.
 - Namba inajazwa pale tu usomaji unapokubaliana. Vinginevyo inaachwa wazi ili mtu aijaze.
 - Kila hati ina PDF yake yenye taarifa zote zilizosomwa. Sarafu isiyoandikwa kwenye hati haikisiwi.
 
@@ -20,7 +20,20 @@ Mfumo unaosoma picha na PDF za risiti kwenye kompyuta yako (Windows), unakuacha 
     .venv\Scripts\python.exe tools\selftest_tanzania.py
     .venv\Scripts\python.exe tools\selftest_long.py
 
-**Usahihi uliopimwa (Desemba 2026):** hati 55 za test ambazo hazikutumika kurekebisha, zilizotengenezwa kutoka risiti 5 halisi za benki moja kwa kuzungusha, kufifisha, kubana, kukata na kuscan: field 605 kati ya 605 sahihi. Majibu ya kulinganisha yalisomwa na AI, kisha yakathibitishwa na mwenye risiti. Usahihi kwa benki nyingine au risiti halisi za duka haujapimwa.
+**Usahihi uliopimwa (31 Desemba 2026, toleo 344c469).** Mtihani wa mara moja kwa risiti 329 halisi za hifadhidata za wazi ambazo hazikutumika kurekebisha mfumo:
+
+| Aina | Risiti | Aina ya hati | Sehemu muhimu sahihi | Zilizosomwa vibaya |
+|---|---:|---:|---:|---:|
+| Maduka | 115 | 89.7% | 88.6% | 9.3% |
+| Migahawa na hoteli | 181 | 99.1% | 84.7% | 11.0% |
+| Ankara za A4 (za Marekani) | 32 | 100% | 100% | 0% |
+
+- Sehemu muhimu ni muuzaji, tarehe, jumla na namba ya risiti. Jumla peke yake: 92.0%; tarehe: 94.1%; jina la muuzaji: 80.1%.
+- Majibu ya kulinganisha ni ya hifadhidata zenyewe na hayakusahihishwa. Baadhi yake si sahihi, kwa hiyo usahihi halisi unaweza kuwa juu kidogo.
+- Mafuta: risiti moja tu ilikuwa kwenye mtihani huu, haitoshi kutoa asilimia. Slip za benki: 19 za benki moja. Risiti halisi za mkono za Kiswahili hazijapimwa.
+- Ndiyo maana kila risiti lazima ihakikiwe na mtu kabla ya kuingia kwenye ripoti.
+
+`tools/bulk.py` husoma folda nzima ya risiti na huendelea ilipoishia ikikatika.
 
 `tools/corpus.py` na `tools/evaluate.py` hupima usahihi wa kila field kwa risiti zako mwenyewe. Risiti hizo hukaa kwenye folda ya `testing/`, ambayo haipandishwi GitHub. Risiti zilizomo kwenye `sample_receipts/` ni za kubuni.
 
