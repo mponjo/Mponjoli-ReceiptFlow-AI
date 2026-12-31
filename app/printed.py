@@ -37,6 +37,9 @@ SWAHILI = [(re.compile(p, re.I), w) for p, w in (
 FULL_MONTHS = ("JANUARY", "FEBRUARY", "MARCH", "APRIL", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER")
 
 
+HAN = ["\u4e00", "\u4e8c", "\u4e09", "\u56db", "\u4e94", "\u516d", "\u4e03", "\u516b", "\u4e5d", "\u5341", "\u5341\u4e00", "\u5341\u4e8c"]
+
+
 def prepare(rows):
     """The same rows with typing repaired: Chinese-width marks, and words glued to the number before them."""
     def fix(t):
@@ -58,6 +61,9 @@ def prepare(rows):
         t = re.sub(r"(\d[ap]m?)(?=TOTAL)", r"\1 ", t, flags=re.I)
         t = re.sub(r"\b([A-Z]):([A-Z]\d{5,})", r"\1\2", t)
         t = re.sub(r"\bJu1(?=\s?\d)", "Jul", t)
+        t = re.sub(r"(?<!\d)(20\d\d)\s?\u5e74\s?(\d{1,2})\s?\u6708\s?(\d{1,2})\s?\u65e5?", r"\1-\2-\3 ", t)                                      # 2015年2月24日
+        t = re.sub(r"(?<!\d)(\d{1,2})\s?([\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d]|\u5341[\u4e00\u4e8c]?)\u6708\s?(\d\d)(?!\d)", lambda m: f"{m[1]} {'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split()[HAN.index(m[2])]} {m[3]}", t)          # 24二月15
+        t = re.sub(r"([$\u00a3\u20ac]\s?\d{1,4}) (\d\d)$", r"\1.\2", t)                                                                        # '$0 75'
         t = re.sub(r"(?<!\d)(\d{1,2}[/-]\d{1,2}[/-])2[BDOQ8](\d\d)(?!\d)", r"\g<1>20\2", t)                                          # '5/20/2B18'
         t = re.sub(r"\b((?:LUN|MAR|MERCRE|JEU|VENDRE|SAME)DI\W+\d{1,2}\W+)MA[Ll1](?=\W+(?:20)?\d\d\b)", r"\1MAI", t, flags=re.I)
         t = re.sub(r"(?<=\d[-\s/])0ct(?=[-\s/'\d])|\b0ct(?=[-\s]\d)", "Oct", t, flags=re.I)
@@ -185,7 +191,7 @@ def letters(t):
 
 
 # ---------------------------------------------------------------- dates
-MONTHS = {m: i for i, ns in enumerate("JAN JANUARY|FEB FEBRUARY|MAR MARCH MACHI|APR APRIL|MAY MEI|JUN JUNE|JUL JULY|AUG AUGUST AGOSTI|SEP SEPT SEPTEMBER|OCT OCTOBER OKTOBA OKT|NOV NOVEMBER|DEC DECEMBER DESEMBA DISEMBA".split("|"), 1) for m in ns.split()}
+MONTHS = {m: i for i, ns in enumerate("JAN JANUARY ENERO GENNAIO|FEB FEBRUARY FEV F\u00c9V|MAR MARCH MACHI|APR APRIL AVR ABR|MAY MEI MAI|JUN JUNE JUIN|JUL JULY JUIL|AUG AUGUST AGOSTI AOU AO\u00db|SEP SEPT SEPTEMBER|OCT OCTOBER OKTOBA OKT|NOV NOVEMBER|DEC DECEMBER DESEMBA DISEMBA DEZ D\u00c9C".split("|"), 1) for m in ns.split()}
 _M = "|".join(sorted(MONTHS, key=len, reverse=True))
 _S = r"\s?[-/.\\]\s?"
 DATES = [
@@ -291,7 +297,9 @@ def all_dates(rows, month_first):
                                 score -= 5                              # a period, 'from - to'
                             score -= (1.5 if len(r.cells) < 4 else 5) * any(f.dec for f in figures(t[m.end():]))                    # a line of a table
                             score -= 4 * (i <= 1 and bool(re.search(r"\d{3}/\d{3}|\bFAX\b|\bP\.? ?\d\b", t[m.end():], re.I)))          # the line a fax machine adds on top
-                            if account and m.start() < 3 and any(f.dec for f in figures(t[m.end():])):
+                            if account and m.start() < 3 and re.match(r"\W*[*]?[A-Za-z]{2}", t[m.end():]) and not re.search(r"\d:\d\d", t):          # 'Date  Description' of an account, its amount perhaps a line lower
+                                score = min(score, 0.5)
+                            elif account and m.start() < 3 and any(f.dec for f in figures(t[m.end():])):
                                 pass
                             elif len(r.cells) > 1 or score <= 1:                    # a column heading or a label printed over the date
                                 cell = r.cells[cell_at(r, m.start())]
@@ -369,7 +377,7 @@ SUBTOTAL = rx(rf"\bUMSATZ\b.{{0,12}}\bNETTO\b|\bS\W?TTL\b|\bSOUS\W?\s?TOT\w*|\bS
 TAXES = rx(r"\bMW\W?ST\b|\bUST\b(?!\W*ID)|\bT\.?P\.?S\b(?!\W*:?\W*\d{6})|\bT\.?V\.?[QO]\b(?!\W*:?\W*\d{6})|^\W*(?:CITY|STATE|COUNTY|LOCAL)\W*[$]?\d+\.\d\d\W*$|\b(?:SERVICE ?TAX|SALES? ?TAX|TAX(?:ES)?|TX|VAT|GST|HST|PST|QST|CGST|SGST|IGST|TVA|LEVY)\b(?!\s*(?:INVOICE|REG|ID|NO\b|#|NUMBER|PAYER|OFFICE|DATE|CODE|EXEMPT))|\b(?:TAX|GST|VAT)\d?\b")
 BAD_TOTAL = rx(rf"\b(?:SAVINGS?|SAVED|ITEMS?|QTY|QUANTITY|POINTS?|DISCOUNTS?|DISC|TAX(?:ES)?(?! ?INCL)|GST(?! ?INCL)|VAT(?! ?INCL)|REWARDS?|UNITS?|PCS|PIECES|COUNT|NUMBER OF|SOLD|COVERS|GUESTS?|WEIGHT|LIT(?:ER|RE)S?|GALLONS?|VOLUME|HOURS?|MILES|YTD|NIGHTS|EXCL\w*|W/O|BEFORE|TIPS?|SERVICE|SAVE)\b")
 GRAND = rx(rf"\bGRAND\s?{T}|\b{T}\s*(?:AMOUNT|AMT|DUE|PAYABLE|PAYMENTS?|TO PAY|INCL\w*|\(?INC|SALES?|CHARGED?|CHARGES|PRICE|COST|BILL|RM|USD|CAD|SGD|AUD|PAID|INVOICE|ORDER|WITH|AFTER|NETT?|ROUNDED|FARE)\b"
-           rf"|\b(?:AMOUNT|AMT|BALANCE|PAYMENT|{T})\s*(?:DUE|PAYABLE|PAID|TO PAY|OWING|OWED|CHARGED)\b|^(?:\S{{2,4}} )?\S{{4,10}} DUE\b(?! ?DATE| ON| BY| UPON)|\b(?:NET|NETT|INVOICE|ORDER|BILL|CHECK|CHIT|ROUNDED|FINAL|SALES?|TICKET|FOLIO|FUEL|AMOUNT)\s*[-:]?\s*{T}\b|\bNETT?\s*(?:AMOUNT|AMT|PAYABLE|BILL)\b|\bPLEASE PAY\b|\bNETT? TO PAY\b|\bBILL (?:AMOUNT|AMT)\b|\bCHARGE (?:AMOUNT|AMT)\b|\bPAY THIS AMOUNT\b")
+           rf"|\b(?:AMOUNT|AMT|BALANCE|PAYMENT|{T})\s*(?:DUE|PAYABLE|PAID|TO PAY|OWING|OWED|CHARGED)\b|^(?:\S{{2,4}} )?\S{{4,10}} DUE\b(?! ?DATE| ON| BY| UPON)|\b(?:NET|NETT|INVOICE|ORDER|BILL|CHECK|CHIT|ROUNDED|FINAL|SALES?|TICKET|FOLIO|FUEL|AMOUNT)\s*[-:]?\s*{T}\b|\bNETT?\s*(?:AMOUNT|AMT|PAYABLE|BILL)\b|\bPLEASE PAY\b|\bZU ZAHLEN\b|\bGESAMT(?:BETRAG|SUMME)?\b|\bSUMME\b|\bNET [AÀ] PAYER\b|\bTOTAL TTC\b|\bIMPORTE TOTAL\b|\bA PAGAR\b|\bNETT? TO PAY\b|\bBILL (?:AMOUNT|AMT)\b|\bCHARGE (?:AMOUNT|AMT)\b|\bPAY THIS AMOUNT\b")
 TOPMOST = rx(rf"\bGRAND\s?{T}|\b{T} (?:BALANCE|AMOUNT) (?:DUE|PAYABLE)\b")
 PLAIN = rx(rf"(?<![A-Z]){T}\b|(?<![A-Z])TOTAL|\bTTL\b|\bTOTL\b|^\W*TOT\b(?=\W)|^\W*TL\b(?=\W)")
 SECOND = rx(r"\bMDSE\b(?! ST)|\bBAL(?:ANCE)?\b|\bFUEL ?SALES?\b|\bSALE(?:\s*AMOUNT|\s*AMT)?\b|\bAM(?:OUN)?T\.?\b|\bCHARGE\b|\bINVOICE\s*:(?=\s*[$£€])|(?<![A-Z])DUE\b(?! ?DATE| ?ON| ?BY| ?UPON)")
@@ -765,6 +773,15 @@ def settle_money(rows, items_sum=None, wide=False):
                 cand[v + t][0] = max(cand[v + t][0], 4.0)
                 cand[v + t][1] |= {"sum", "paid"}
                 cand[v][0] -= 3.0
+    bases = {b for b in (items_sum, goods_sum(rows), *subs) if b and b > 0}
+    for v in [v for v in cand if v % 100 == 0 and v > 0]:                             # goods 734.00 and 10% service 73.40 make 807.40: 'Amount 807.00'
+        if any(0 < abs(b + e - v) < 100 and e and (b + e) * 0.995 < v < (b + e) * 1.005 for b in bases for e in extras):
+            cand[v][1].add("sum")
+    for i, f, s in totals:                                                          # total 2,355,000, service fee 35,000, paid 2,390,000
+        for j, e, _ in m["service"] + m["delivery"]:
+            if s >= 4 and j > i and e.v > 0 and f.v > 0 and f.v + e.v in pays and f.v + e.v in cand and f.v in cand:
+                cand[f.v + e.v][0] = max(cand[f.v + e.v][0], cand[f.v][0] + 1.0)
+                cand[f.v + e.v][1] |= {"sum", "paid"}
     named = sorted({f.v for _, f, s in totals if s >= 4 and f.v > 0})
     for a in named:                                                                # 'Total 945.14, CGST, SGST, Grand Total 992.42': the first is the total before tax
         for b in named:
@@ -962,6 +979,8 @@ def find_number(rows):
             c.append((5 - 0.01 * i, m[1]))
         elif m := re.search(rf"\bCHE?C?K (\d{{1,2}}) (?={_M})", t, re.I):                                       # "Chk 85 Nov22'13 11:03A"
             c.append((6 - 0.01 * i, m[1]))
+        elif (m := re.match(r"\W*ORDER N[O0]\W{0,3}\[(\d{1,3}) \[", t, re.I)) and (n := next((q.text.strip() for q in rows if re.fullmatch(r"[A-Z]" + m[1], q.text.strip())), None)):          # 'Order No.: [32 [Dine-in]', and 'C32' in a line of its own
+            c.append((8 - 0.01 * i, n))
         elif m := re.fullmatch(r"\W*ORDER\W*(\d{2,6})\W*", t, re.I) if "*" in t else None:                      # '** ORDER* 0115 **'
             c.append((6 - 0.01 * i, m[1]))
         elif i and rows[i - 1].text and (m := re.fullmatch(r"\W*RECEIPT\s*[#:]?\s*(\d{1,2})\W*", t, re.I)):
@@ -1150,6 +1169,10 @@ def find_vendor(rows):
         house = next((x for x in c[1:] if x[0] > 1.0 and not CHAIN.match(x[2]) and (LODGING.search(x[2]) if CHAIN.match(c[0][2]) else len(x[2].split()) > 1 and x[0] > 3)), None)
         if house:
             c.insert(0, (c[0][0],) + house[1:])
+    if c and re.fullmatch(r"[A-Z]{3,5}", c[0][2]) and -c[0][1] <= 2 and -c[0][1] + 1 < len(rows):                      # 'TAJ' / 'SANTACRUZ'
+        n = rows[-c[0][1] + 1]
+        if len(n.cells) == 1 and re.fullmatch(r"[A-Z]{4,}", n.text.strip()) and n.c > 0.9 and n.h > 0.5 * rows[-c[0][1]].h and not HEAD_NO.match(n.text) and not DETAIL.search(n.text) and not LABEL_ONLY.match(n.text):
+            c.insert(0, (c[0][0], c[0][1], c[0][2] + " " + n.text.strip()))
     if c and re.fullmatch(r"(?:(?:RESTAURANTS?|CATERING|CAFE|BAR|FOODS?|BAKERY|HOTELS?|COFFEE|ENTERPRISE|TRADING|GROUP|HOLDINGS?|INTERNATIONAL|CO|COMPANY|PTE|PTY|LTD|LIMITED|SDN|BHD|INC|LLC|AND)\b[\W]*)+", re.sub("&", " ", c[0][2]).strip(), re.I):
         at = -c[0][1]                                                   # 'SARI RATU' / 'Restaurant & Catering PTE LTD'
         up = next((x for x in c[1:] if -x[1] == at - 1 and x[0] > 2.5), None) if 0 < at < len(rows) else None
