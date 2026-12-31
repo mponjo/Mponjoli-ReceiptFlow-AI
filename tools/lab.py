@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 R = ROOT / "RISITI"
 CATS = {1: ("01_SHOPS_AND_SUPERMARKETS", "shop"), 2: ("02_RESTAURANTS_AND_HOTELS", "hospitality"), 3: ("03_FUEL_STATIONS", "fuel"),
         4: ("04_MOBILE_AND_BANK_PAYMENTS_SWAHILI", "transfer"), 5: ("05_HANDWRITTEN_RECEIPTS_SWAHILI", "handwritten"), 6: ("06_A4_INVOICES_AND_RECEIPTS", "invoice")}
+PHASE2 = {1: "CATEGORY_01_SHOPS", 2: "CATEGORY_02_RESTAURANTS", 3: "CATEGORY_03_FUEL", 4: "CATEGORY_04_MOBILE_BANK_SWAHILI", 5: "CATEGORY_05_HANDWRITTEN_SWAHILI", 6: "CATEGORY_06_A4_INVOICES"}
 CRITICAL = ("vendor", "date", "amount", "receipt_no")
 CACHE = R / "DATASET_INVENTORY" / "_cache"
 
@@ -28,6 +29,13 @@ def truths(cat, split=None):
         P = json.loads((R / "DATASET_INVENTORY" / "_pool.json").read_text(encoding="utf-8"))
         yield from [t for t in P if t["category_no"] == cat][k::m]
         return
+    if split and split.startswith("p2"):                 # phase 2: p2:dev, p2:val, p2:test; p2:dev@500 = up to the level of 500 documents
+        want, _, level = split[3:].partition("@")
+        for p in sorted((R / "PHASE_2_12000" / "GROUND_TRUTH" / f"CATEGORY_0{cat}").glob("*.json")):
+            t = json.loads(p.read_text(encoding="utf-8"))
+            if t["split"] in want.split(",") and t["level"] <= int(level or 10 ** 6):
+                yield t
+        return
     for p in sorted((R / "DATASET_GROUND_TRUTH" / f"CATEGORY_0{cat}").glob("*.json")):
         t = json.loads(p.read_text(encoding="utf-8"))
         if split in (None, "all") or t["split"] in split.split(","):
@@ -37,13 +45,15 @@ def truths(cat, split=None):
 def picture(t):
     if t["split"] == "pool":
         return R / "DATASET_INVENTORY" / t["file"]
+    if t["specimen_id"].startswith("P2_"):
+        return R / "PHASE_2_12000" / "SPECIMENS" / PHASE2[t["category_no"]] / t["file"]
     return R / "SPECIMEN" / CATS[t["category_no"]][0] / t["file"]
 
 
 def ocr_version():
-    """Raise this when app/layout.py reads pages differently. 3: small print is read again from an enlarged picture (pages with
-    larger print give the same result as before and were taken over by tools/lab.py carry)."""
-    return "reading_3"
+    """Raise this when app/layout.py reads pages differently. 4: very long pictures are read in parts and pages lying on their side at
+    full size (all other pages give the same result as before and were taken over by tools/lab.py carry)."""
+    return "reading_4"
 
 
 def cached_rows(path, page=1):
@@ -146,14 +156,15 @@ class Again:
 def score(cats, split, verbose=False):
     out = {}
     for cat in cats:
-        stat, items, kind_ok, rows, n, fabricated = defaultdict(lambda: [0, 0, 0]), [0, 0, 0], 0, [], 0, []
+        stat, items, kind_ok, rows, n, fabricated, kinds = defaultdict(lambda: [0, 0, 0]), [0, 0, 0], 0, [], 0, [], 0
         for t in truths(cat, split):
             res, c = run_engine(picture(t))
             n += 1
             F, X = res["fields"], res.get("extra", {})
             got = dict(F, volume=(X.get("fuel") or {}).get("volume"), unit_price=(X.get("fuel") or {}).get("unit_price"), time=X.get("time"))
             ok_kind = res["category"] == CATS[cat][1]
-            kind_ok += ok_kind
+            sure = "kind" not in t.get("unclear", ())                       # the public source does not always tell which kind it is
+            kind_ok, kinds, ok_kind = kind_ok + (ok_kind and sure), kinds + sure, ok_kind or not sure
             bad = [] if ok_kind else [f"kind={res['category']}"]
             for f, want in t["fields"].items():
                 if want in (None, "", []) or f in t.get("unclear", ()):
@@ -181,7 +192,7 @@ def score(cats, split, verbose=False):
         crit = [sum(stat[f][k] for f in CRITICAL) for k in range(3)]
         num = [sum(stat[f][k] for f in ("amount", "subtotal", "vat", "volume", "unit_price")) for k in range(3)]
         pct = lambda a: round(100 * a[0] / max(1, sum(a)), 1)
-        out[cat] = dict(n=n, classification=round(100 * kind_ok / n, 1), critical=pct(crit), critical_wrong=round(100 * crit[2] / max(1, sum(crit)), 1), numeric=pct(num), fields={f: dict(right=v[0], missing=v[1], wrong=v[2], pct=pct(v)) for f, v in stat.items()},
+        out[cat] = dict(n=n, classification=round(100 * kind_ok / max(1, kinds), 1), critical=pct(crit), critical_wrong=round(100 * crit[2] / max(1, sum(crit)), 1), numeric=pct(num), fields={f: dict(right=v[0], missing=v[1], wrong=v[2], pct=pct(v)) for f, v in stat.items()},
                         items=dict(recall=round(100 * items[0] / max(1, items[1]), 1), precision=round(100 * items[0] / max(1, items[2]), 1), expected=items[1]), fabricated=fabricated, documents=rows)
         o = out[cat]
         print(f"CAT {cat} [{split}] n={n} kind {o['classification']}% | critical {o['critical']}% (wrong {o['critical_wrong']}%) | numeric {o['numeric']}% | items R {o['items']['recall']}% P {o['items']['precision']}% of {items[1]} | fabricated {len(fabricated)}")
@@ -236,6 +247,7 @@ if __name__ == "__main__":
     ap.add_argument("-s", default="dev")
     ap.add_argument("-v", action="store_true")
     ap.add_argument("--part", default="0/1")
+    ap.add_argument("--back", action="store_true", help="read: begin at the end of the list")
     ap.add_argument("--note", default="")
     ap.add_argument("--json", default="", help="score: write the result to this file, for gate")
     ap.add_argument("files", nargs="*", help="gate: the files written by score --json")
@@ -243,30 +255,45 @@ if __name__ == "__main__":
     cats = [int(x) for x in a.c.split(",")]
     if a.what == "read":
         k, m = map(int, a.part.split("/"))
-        todo = [(picture(t), n) for c in cats for t in truths(c, a.s) for n in pages_of(picture(t))][k::m]
+        if sys.platform == "win32":                   # long runs stay behind the programs a person is using
+            import ctypes
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x4000)
+        turn = sorted((i, c, t["specimen_id"]) for c in cats for i, t in enumerate(truths(c, a.s)))          # the categories take turns
+        by = {t["specimen_id"]: t for c in cats for t in truths(c, a.s)}
+        todo = [picture(by[s]) for _, _, s in (turn[::-1] if a.back else turn)][k::m]
+        todo = [(p, n) for p in todo for n in pages_of(p)]
         t0, n = time.time(), 0
         for p in todo:
-            c = cached_rows(*p)
-            n += 1
+            try:
+                cached_rows(*p)
+                n += 1
+            except Exception as e:
+                print("could not be read:", p[0].name, p[1], type(e).__name__, e, flush=True)
         print(f"part {a.part}: {n} pictures in {time.time() - t0:.0f} s")
     elif a.what == "carry":                       # results of the version before that the last change of app/layout.py cannot alter
         import shutil
-        from app import layout
-        new, n = CACHE / ocr_version(), 0
+        from PIL import Image, ImageOps
+        Image.MAX_IMAGE_PIXELS = None
+        old, new, n, again = CACHE / "reading_3", CACHE / ocr_version(), 0, 0
         new.mkdir(parents=True, exist_ok=True)
-        for f in (CACHE / "reading_2").glob("*.pkl"):
-            hs = sorted(x["h"] for r in pickle.loads(f.read_bytes())["rows"] for x in r.cells if len(x["t"]) > 2)
-            if (not hs or hs[len(hs) // 2] >= layout.SMALL + 0.5) and not (new / f.name).exists():
-                shutil.copyfile(f, new / f.name)
-                n += 1
-        for f in (CACHE / "reading_2_again").glob("*.json"):
-            if (new / (f.stem + ".pkl")).exists():
-                (CACHE / (ocr_version() + "_again")).mkdir(exist_ok=True)
-                shutil.copyfile(f, CACHE / (ocr_version() + "_again") / f.name)
+        (CACHE / (ocr_version() + "_again")).mkdir(exist_ok=True)
+        for t in [t for c in CATS for s in ("all", "pool", "p2:dev,val,test") for t in truths(c, s)]:
+            p = picture(t)
+            sha = hashlib.sha256(p.read_bytes()).hexdigest()[:20]
+            w, h = (1, 1) if p.suffix.lower() == ".pdf" else ImageOps.exif_transpose(Image.open(p)).size
+            for f in old.glob(sha + "*.pkl"):
+                if max(w, h) > 2600 and max(w, h) > 2.6 * min(w, h) or pickle.loads(f.read_bytes())["turns"] in (1, 3):          # read at a larger size now
+                    again += 1
+                elif not (new / f.name).exists():
+                    shutil.copyfile(f, new / f.name)
+                    n += 1
+                    if (g := CACHE / "reading_3_again" / (sha + ".json")).exists():
+                        shutil.copyfile(g, CACHE / (ocr_version() + "_again") / g.name)
+        print("to be read again", again)
         print("carried over", n)
     elif a.what == "score":
         out = score(cats, a.s, a.v)
         if a.json:
-            Path(a.json).write_text(json.dumps({f"cat{c}_{a.s.split(':')[0]}": v for c, v in out.items()}, ensure_ascii=False), encoding="utf-8")
+            Path(a.json).write_text(json.dumps({f"cat{c}_{a.s if a.s.startswith('p2') else a.s.split(':')[0]}": v for c, v in out.items()}, ensure_ascii=False), encoding="utf-8")
     elif a.what == "gate":
         sys.exit(gate(a.files, a.note))

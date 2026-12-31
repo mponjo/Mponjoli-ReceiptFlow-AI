@@ -27,10 +27,13 @@ def engine():
             import logging, os
             from rapidocr import RapidOCR
             logging.getLogger("RapidOCR").setLevel(logging.ERROR)
-            threads = max(2, min(6, (os.cpu_count() or 4) // 2))
+            threads = int(os.environ.get("RECEIPTFLOW_THREADS") or max(2, min(6, (os.cpu_count() or 4) // 2)))          # several programs with 2 each read more than one with 6
             _engine = RapidOCR(params={"Global.text_score": 0.3, "Global.max_side_len": 4000, "Global.log_level": "error", "Det.limit_side_len": 960, "Det.limit_type": "min",
                                        "EngineConfig.onnxruntime.intra_op_num_threads": threads, "EngineConfig.onnxruntime.inter_op_num_threads": 1})
     return _engine
+
+
+PART = 3000          # a longer picture is read in parts of about this height
 
 
 def size_for_reading(img):
@@ -42,14 +45,42 @@ def size_for_reading(img):
         k = min(2.5, 800 / w)
     elif w > 1700:
         k = 1700 / w
-    if h * k > 4000:
+    if h * k > 4000 and h < 2.6 * w:
         k = 4000 / h
     if abs(k - 1) > 0.05:
         a = cv2.resize(a, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC if k > 1 else cv2.INTER_AREA)
     return np.ascontiguousarray(a)
 
 
+def parts(arr):
+    """Where to cut a very long picture: between two lines of print, at the quietest place near the end of every part."""
+    h = arr.shape[0]
+    if h <= 4000:
+        return [(0, h)]
+    ink = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY)
+    ink = np.abs(np.diff(ink.astype(np.int16), axis=1)).mean(axis=1)
+    ink = np.convolve(ink, np.ones(9) / 9, mode="same")
+    out, top = [], 0
+    while h - top > 1.25 * PART:
+        a, b = top + int(0.75 * PART), top + int(1.15 * PART)
+        cut = a + int(np.argmin(ink[a:b]))
+        out.append((top, cut))
+        top = cut
+    return out + [(top, h)]
+
+
 def pieces(arr):
+    """Everything printed on the picture. A very long one is read part by part."""
+    found = []
+    for a, b in parts(arr):
+        for p in pieces_of_part(np.ascontiguousarray(arr[a:b])):
+            for k in ("l", "r", "q"):
+                p[k] = p[k] + np.array([0.0, a])
+            found.append(p)
+    return found
+
+
+def pieces_of_part(arr):
     """[dict(t, c, l, r, h)]: text, certainty, middle of the left edge, middle of the right edge, height."""
     reader = engine()
     with _busy:                                   # one picture at a time: the reader keeps its settings in itself
@@ -85,10 +116,12 @@ def rows(found):
     order = sorted(range(len(found)), key=lambda i: found[i]["l"][0])
     nxt, prev = {}, {}
     links = []
+    ys = np.array([p["l"][1] for p in found])
+    reach = 0.13 * (max(p["r"][0] for p in found) - min(p["l"][0] for p in found)) if found else 0          # no piece further up or down can be on the same line
     for i in order:
         a = found[i]
         slope_a = (a["r"][1] - a["l"][1]) / max(1.0, a["r"][0] - a["l"][0]) if a["r"][0] - a["l"][0] > 3 * a["h"] else 0.0
-        for j in order:
+        for j in order if len(found) < 150 else [j for j in order if abs(ys[j] - a["r"][1]) <= reach + a["h"]]:
             b = found[j]
             gap = b["l"][0] - a["r"][0]
             if i == j or gap < -0.6 * min(a["h"], b["h"]):
@@ -144,7 +177,7 @@ def print_height(found):
 def enlarge(arr, height):
     """The picture brought to a print height of about 32 pixels, within what the computer can read in reasonable time."""
     h, w = arr.shape[:2]
-    k = min(32 / height, 2.5, 2600 / w, 3700 / h)
+    k = min(32 / height, 2.5, 2600 / w, 3700 / h) if h < 2.6 * w else min(32 / height, 2.5, 2000 / w)
     return cv2.resize(arr, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k >= 1.15 else None
 
 
@@ -163,6 +196,8 @@ def read_page(img):
                 best, found, turns = quality(other), other, k
     if turns:
         arr = np.ascontiguousarray(np.rot90(arr, turns))
+        if turns != 2 and len(upright := size_for_reading(img.rotate(90 * turns, expand=True))) > 1.15 * len(arr):          # lying on its side it had been made smaller than needed
+            arr, found = upright, pieces(upright)
     if len(found) >= 3 and (height := print_height(found)) < SMALL and (big := enlarge(arr, height)) is not None:
         other = pieces(big)
         if quality(other) >= 0.97 * quality(found):

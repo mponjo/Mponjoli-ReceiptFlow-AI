@@ -52,6 +52,8 @@ def normalise(img, max_side=2600):
         bg = Image.new("RGBA", img.size, "white")
         img = Image.alpha_composite(bg, img)
     img = img.convert("RGB")
+    if (ratio := max(img.size) / min(img.size)) > 2.6:                # a long till roll, or several pages pasted under each other: 1000 pixels across, however long
+        max_side = min(30000, int(max_side * ratio / 2.6))
     if max(img.size) > max_side:
         img.thumbnail((max_side, max_side), Image.LANCZOS)
     return img

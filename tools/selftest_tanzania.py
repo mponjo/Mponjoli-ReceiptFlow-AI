@@ -55,5 +55,12 @@ ask("fuel in shillings: litres, price and pump", (f.get("volume"), f.get("unit_p
 check("Swahili restaurant", paper("KARIBU MGAHAWA WA KIELELEZO", "SIMU: 0700 000 000", "MEZA: 6", "Tarehe: 05/12/2026", "WALI KUKU | 2 | 16,000", "CHAI | 2 | 2,000", "JUMLA | 18,000", "IMELIPWA | 20,000", "CHENJI | 2,000"),
       kind="hospitality", vendor="MGAHAWA WA KIELELEZO", date="2026-12-05", amount=1800000, x_change=200000)
 check("hotel that charges in dollars", paper("KIELELEZO SAFARI HOTEL", "ARUSHA", "FOLIO NO 5521", "DATE 09-12-2026", "ROOM 12 | 2 NIGHTS | $240.00", "TOTAL | $240.00", "VISA | $240.00"), amount=24000, currency="USD")
+check("totals by rate of tax and what is to be paid", paper("KIELELEZO BAKERY LTD (123456 X)", "DATE 05/12/2026", "BREAD | 42.37", "TOTAL 0% SUPPLIES: | 42.37", "BUNS RETURNED | -3.60", "TOTAL 6% SUPPLIES (INCL GST): | -3.82", "TOTAL PAYABLE: | 38.55"),
+      amount=3855, vendor="KIELELEZO BAKERY LTD")
+check("part paid by gift card", paper("KIELELEZO STORE", "TOTAL | $20.41", "EGIFT | $10.00", "TOTAL | $10.41", "EGIFT | $10.00", "TOTAL | $0.41", "CASH | $0.41", "TOTAL BEFORE SAVINGS | $44.45", "YOUR TOTAL SAVINGS | $24.04", "TOTAL | $20.41", "CHANGE | $0.00"), amount=2041)
+check("hotel account with a running balance", paper("KIELELEZO HOTEL", "FOLIO # 66257", "DATE | DEPARTMENT | CHARGE | CREDIT | BALANCE", "4/22/2024 | ROOM | $174.00 | $174.00", "4/22/2024 | GST | $8.70 | $182.70", "4/23/2024 | ROOM | $174.00 | $356.70", "4/23/2024 | GST | $8.70 | $365.40", "4/24/2024 | VS | $365.40 | $0.00", "BALANCE | $0.00"),
+      amount=36540, receipt_no="66257")
+check("a sentence with money in it is no payment", paper("KIELELEZO HOTEL", "Date 13/10/2026", "ROOM | 229.00", "TOTAL | 229.00", "refused, I would have been eligible for $1.00 (Mon-Fri) and $2.00 (Sat.) credit to my account"), amount=22900)
+check("the shop signs under the goodbye", paper("Tre", "rill", "TABLE 34", "RECEIPT No. | 0000118487", "DATE 07/07/2026 20:06", "LAMB SHANK | 288.00", "PASTA | 168.00", "SUBTOTAL | 456.00", "SERVICE CHARGE | 45.60", "TOTAL | 501.60", "PLEASE SIGN", "Thank You!", "The Mfano Grill"), vendor="The Mfano Grill", receipt_no="0000118487", amount=50160)
 check("nothing is invented", paper("DUKA LA MFANO", "TAREHE: 14/11/2026", "SUKARI", "JUMLA", "ASANTE"), amount=None, receipt_no=None)
 sys.exit(1 if bad else print("  All YES"))
