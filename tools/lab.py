@@ -4,7 +4,7 @@
     python tools/lab.py score [-c 3] [-s dev] [-v]       extract the fields and compare with the ground truth (fast part)
     python tools/lab.py gate a.json b.json --note "..."  compare results of score --json with the last approved ones; refuses if anything got worse
 
-Splits: dev = looked at while improving; val = checked before a gate, errors not studied one by one; test = held out.
+Splits: dev = looked at while improving; val = studied one by one since version 3.2, so it no longer counts as independent; test = held out.
 The extraction code gets the picture only. It never sees the file name, the specimen number or the ground truth.
 """
 import argparse, hashlib, json, pickle, re, sys, time
