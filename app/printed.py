@@ -71,6 +71,7 @@ def prepare(rows):
         t = re.sub(rf"\b({_M})([0-3]\d)([12]\d)(?=[01]\d:[0-5]\d ?[AP]M)", r"\1 \2, 20\3 ", t, flags=re.I)                               # 'Jun151503:45PM'
         t = re.sub(rf"\b({_M})\.([0-3]\d)([12]\d)$", r"\1 \2, 20\3", t, flags=re.I)                                                   # "MAR.19'17" without its stroke
         t = re.sub(r"(?<!\d)(\d\d-\d\d-\d\d)(?=[012]\d:[0-5]\d\b)", r"\1 ", t)                                               # '12-01-1921:13'
+        t = re.sub(r"(?<!\d)(\d\d?)[,.;']/(\d\d?/20\d\d)(?!\d)", r"\1/\2", t)                                                   # '02,/22/2014'
         t = re.sub(r"(?<!\d)(\d\d/\d\d)7(?=20[0-3]\d(?!\d))", r"\1/", t)                                                   # '04/2172012'
         t = re.sub(rf"(?<=\d )({_M})2(?=\d\d \d\d?:\d\d)", r"\1'", t, flags=re.I)                                          # "17 Nov'22 22:47" with the apostrophe read as a 2
         t = re.sub(r"(?<!\d)([0-3]?\d[ -])(Apt|Jui|Jut|Auq|Oec|0ec|Nou|Mav|Sen|Ocl)(?=[ -]20[0-3]\d\b)", lambda m: m[1] + {"apt": "Apr", "jui": "Jul", "jut": "Jul", "auq": "Aug", "oec": "Dec", "0ec": "Dec", "nou": "Nov", "mav": "May", "sen": "Sep", "ocl": "Oct"}[m[2].lower()], t, flags=re.I)          # '07 Apt 2015'
@@ -184,6 +185,7 @@ def tidy(t):
     t = re.sub(r"\b(EGP) (\d{1,4}\.\d\d)0\b", r"\1 \2", t)                                                             # three decimals: 'EGP 381.000'
     t = re.sub(r"([$£€]\s?\d{1,3}), (?=\d{3}\.\d\d(?!\d))", r"\1,", t)                                                               # '$1, 029.60'
     t = re.sub(r"\b(INR|Rs\.?) (-?\d+\.\d)(?![\d.])", r"\1 \g<2>0", t)                                                             # 'INR 549.0'
+    t = re.sub(r"\bBAL\.\s?DUE\b", "BALANCE DUE", t, flags=re.I)
     t = re.sub(r"\bAMOUNT D[A-Z]{1,3}E(?=\W)", "AMOUNT DUE", t)                                                                    # 'AMOUNT DIUJE:'
     t = re.sub(r"^(\W*)TOTA(?=\W+[\d$£€])", r"\1Total", t, flags=re.I)                                                             # 'Tota  17.80'
     t = re.sub(r"\([Ss](?=\d[\d,]*\.\d\d\))", "($", t)                                                                               # '(S241.92)'
@@ -356,7 +358,7 @@ def which_order(text, currency):
             return v[-1] - v[0]
         if abs(spread(0) - spread(1)) > 20:
             return spread(0) < spread(1)
-    if currency is None and re.search(r"\b(?:WAL.?MART|WALGREENS|KROGER|COSTCO WHOLESALE|TRADER JOE'?S|PUBLIX|DOLLAR (?:TREE|GENERAL)|SAFEWAY)\b", text, re.I):
+    if currency is None and re.search(r"\b(?:WAL.?MART|WALGREENS|KROGER|COSTCO WHOLESALE|TRADER JOE'?S|PUBLIX|DOLLAR (?:TREE|GENERAL)|SAFEWAY)\b|^\W*O?TARGET\W*$", text, re.I | re.M):
         return True
     if currency is None and re.search(r",\s?(?:AL|AK|AZ|AR|CA|CO|CT|DC|FL|GA|HI|ID|IL|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)(?:\W*$| (?:XXX|\d{3})-(?:XXX|\d{3})-)", text, re.M):
         return True                                                                # 'Kyle, TX'
@@ -660,7 +662,7 @@ def money_rows(rows, wide=False):
             role, strength = "delivery", 2
         elif m := ROUND.search(t):
             role, strength = "rounding", 2
-        elif (m := TAXES.search(t)) and not re.search(r"\bTAX (?:INVOICE|EXEMPT)\b|\bNON.?TAX", t, re.I):
+        elif (m := TAXES.search(t)) and not re.search(r"\bTAX (?:INVOICE|EXEMPT)\b|\bNON.?TAX|\b(?:GST|VAT|TAX) ?R\W?.{1,3}\s?NO\W", t, re.I):          # nor 'GST R:3N NO: M2-0023981-4'
             role, strength = "tax", 3
         elif (m := CASH.search(t) or re.match(r"\W*[PF]AY\b(?=\W*\d)", t, re.I) or re.search(r"\s[PF]AY(?=\W*\d+\.\d\d\W*$)", t, re.I)) and not NO_PAY.search(t):
             role, strength = "cash", 2
@@ -961,6 +963,59 @@ def level(rows, items_sum):
                 del out[b]
                 return out
     return rows
+
+
+def unlabelled(rows, items_sum):
+    """The total when no label stands beside it, only where the other figures of the paper prove it. Returns (total, subtotal, tax) or None."""
+    lines = [(i, [f.v for f in figures(r.text) if f.dec]) for i, r in enumerate(rows)]
+    flat = [(i, v) for i, fs in lines for v in fs]
+    most = max((v for _, v in flat), default=0)
+    rates = {round(float(n[1]) * 100) for r in rows for n in re.finditer(r"(?<![\d.])(\d{1,2}(?:\.\d\d?)?)\s?%", r.text)}
+    if any(PLAIN.search(t) or SUBTOTAL.search(t) for t in (plain(tidy(r.text)) for r in rows)):                       # 'SUBTOTAL / 10.00% / S.C. / TOTAL' and, a line higher, 500.00, 50.00, 550.00
+        for (i, a), (_, b), (k, c) in zip(flat, flat[1:], flat[2:]):
+            whole = c % 100 == 0 and abs(a + b - c) <= 50
+            if k - i <= 5 and a > 0 and b > 0 and c >= most and (a + b == c or whole) and any(500 <= p <= 3000 and abs(a * p / 10000 - b) <= 1 for p in rates):
+                return c, a, None
+    pays = [(i, fs[0]) for i, fs in lines if len(fs) == 1 and re.match(r"\W*CASH\W*[A-Z]{0,3}\W*\d", rows[i].text, re.I)]
+    if len(pays) == 1 and not any(CHANGE.search(r.text) for r in rows):              # 'CASH 734.00' alone: it is the sum of the goods, and so is the base of the tax with its two halves
+        i, v = pays[0]
+        goods = [fs[-1] for j, fs in lines[:i] if fs]
+        taxed = any(TAXES.search(rows[j].text) and v - x in [y for _, y in flat] for j, x in flat if 0 < x < 0.35 * v)
+        if v > 0 and len(goods) >= 2 and (v in (sum(goods), items_sum) or taxed):
+            return v, None, None
+    alone = Counter(fs[0] for i, fs in lines if len(fs) == 1 and letters(re.sub(SYM, "", rows[i].text, flags=re.I)) == 0)
+    if alone[most] >= 2 and most > 0:                                                # '404.00' and again 'Rs.404.00': goods 385.00, two taxes, and the rounding
+        first = next(i for i, fs in lines if fs == [most])
+        goods, n = 0, 0
+        for i, fs in lines[:first]:
+            if not fs:
+                continue
+            if n >= 3 and fs[-1] == goods and goods < most <= 1.35 * goods:
+                left = [f for _, f in flat if _ > i and _ < first]
+                if left and any(TAXES.search(r.text) or "%" in r.text for r in rows[i:first]) and near(goods + sum(left), most, 1):
+                    return most, goods, None
+            goods, n = goods + fs[-1], n + 1
+    for i, r in enumerate(rows):                                                      # 'Order Total: 693' without cents under 830.00 + 20.00 - 119.99 - 70.99 + 33.85
+        n = re.fullmatch(r"\W*([\d,]{2,9})(?:/-|-)?", r.cells[-1]["t"].strip()) if len(r.cells) >= 2 else None
+        label, strength = total_label(r, plain(tidy(r.text)))
+        if not n or not label or strength < 4:
+            continue
+        v, sums = int(n[1].replace(",", "")) * 100, 0
+        for j, fs in reversed(lines[:i]):
+            if len(fs) != 1:
+                if fs or not re.search(r"\bFREE\b", rows[j].text, re.I):
+                    break
+                continue
+            sums += -abs(fs[0]) if re.search(r"-\s?\W?\s?\d", rows[j].text) else fs[0]
+            if SUBTOTAL.search(plain(tidy(rows[j].text))):
+                return (v, fs[0], None) if abs(sums - v) < 100 and v else None
+    due = next((fs[0] for i, fs in lines if len(fs) == 1 and re.match(rf"\W*(?:{T}|BALANCE|AMOUNT) DUE\b", rows[i].text, re.I) and re.search(r"\d-\W*$", rows[i].text)), None)
+    if due:                                                                           # 'APPLIED DEPOSIT 54.42', 'AMERICAN EXPRESS 194.98 249.40-', 'Total Due 249.40-': paid in advance, nothing charged yet
+        paid = [fs[0] for i, fs in lines if fs and any(p.search(rows[i].text[:24]) for _, p in DATES)]
+        others = [i for i, fs in lines if fs and any(p.search(rows[i].text[:24]) for _, p in DATES) and not re.search(r"\bDEPOSIT\b", rows[i].text, re.I) and not PAYING.search(rows[i].text)]
+        if len(paid) >= 2 and not others and sum(map(abs, paid)) == abs(due):
+            return abs(due), None, None
+    return None
 
 
 def settle_money(rows, items_sum=None, wide=False):
@@ -1320,7 +1375,7 @@ def settle_money(rows, items_sum=None, wide=False):
                 break
     if out["amount"] and out["subtotal"] in (None, out["amount"]) and not out["vat"]:                    # 'S-Total  Taxes  Total' and under them '9.49  0.57  $10.06'
         for q, r in zip(rows, rows[1:]):
-            f = [x.v for x in figures(r.text) if x.dec]
+            f = [x.v for x in figures(re.sub(r"(?<![\d.,])(\d{1,3}),(?=\d\d(?![\d.,]))", r"\1.", r.text)) if x.dec]          # '9,49  0.57  $10.06'
             if len(f) == 3 and f[2] == out["amount"] == f[0] + f[1] and 0 < f[1] < 0.3 * f[0] and re.search(r"TAX|AXES\b|VAT|GST|TVA|IVA|MOMS", q.text, re.I):
                 out["subtotal"], out["vat"], proof = f[0], f[1], proof | {"sum"}
                 break
@@ -1349,6 +1404,23 @@ def settle_money(rows, items_sum=None, wide=False):
         out["subtotal"] = next((s for s in subs if any(s - x + (out["vat"] or 0) == out["amount"] for x in minus)), None)
     if out["vat"] is None and val("tax") and all(v == 0 for v in val("tax")):
         out["vat"] = 0
+    if (out["amount"] is None or proof <= {"weak", "paid"}) and (got := unlabelled(rows, items_sum)):
+        out["amount"], proof = got[0], proof | {"sum"}
+        out["subtotal"] = got[1] if got[1] else out["subtotal"] if (out["subtotal"] or 0) <= got[0] else None
+        out["vat"] = out["vat"] if (out["vat"] or 0) < 0.35 * got[0] else None
+    if out["amount"] and proof == {"paid"} and subs and out["amount"] < subs[-1]:                       # 'SHOP.CARD 10.00' above 'SUBTOTAL 14.98' is something bought, no payment
+        low = max(i for i, f, _ in m["subtotal"] if f.v == subs[-1])
+        if all(i < low for k in ("paying", "cash") for i, f, _ in m[k] if f.v == out["amount"]):
+            out["amount"], out["subtotal"], proof = None, subs[-1], set()
+    if out["amount"] and proof == {"paid"} and not subs and not change and not val("paying") and items_sum and 0 < items_sum < 0.8 * out["amount"] and out["amount"] in cash:
+        priced = [f[-1].v for r in rows if (f := [x for x in figures(r.text) if x.dec]) and letters(r.text) >= 3 and not CASH.search(r.text)]
+        if len(priced) >= 2 and sum(priced) < 0.8 * out["amount"]:                                      # 'CASH 500.00' over goods of 224.00: a note was given, and what came back was not printed or not read
+            out["amount"], proof = None, set()
+    if out["amount"] and subs and out["amount"] < subs[-1] == (items_sum or goods_sum(rows)) and not any(f.v for i, f, _ in m["discount"] if not f.v == out["amount"]):          # 'SUBTOTAL 29.00', then the slip of a gift card: 'MERCH ID … TOTAL 20.00 APPROVED'
+        at = max((i for i, f, _ in m["total"] if f.v == out["amount"]), default=0)
+        low = max((i for i, f, _ in m["subtotal"] if f.v == subs[-1]), default=at)
+        if {f.v for _, f, _ in m["total"]} <= {0, out["amount"]} and low < at and any(re.search(r"\b(?:MERCH(?:ANT)?|TERM(?:INAL)?)\s?ID\b", r.text, re.I) for r in rows[low:at]) and any(re.search(r"\bREDEMPTION\b|\bGIFT ?CARD\b", r.text, re.I) for r in rows[low:at]):
+            out["amount"], out["subtotal"], proof = subs[-1], subs[-1], {"sum"}
     more = dict(service=next(iter(val("service")), None), tip=next(iter(val("tip")), None), discount=next(iter(val("discount")), None), change=abs(change[-1]) if change else None, cash=cash[-1] if cash else None)
     offers = [v for v, _ in ranked[:3]]
     if out["amount"] and out["amount"] not in offers:

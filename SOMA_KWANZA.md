@@ -65,6 +65,17 @@ Baada ya START.bat kufanya kazi mara moja, fungua Command Prompt kwenye folda hi
 
 Inatumia risiti za kubuni kwenye folda ya muda, na inajibu YES/NO. Data yako haiguswi.
 
+## 6a. Folda yenye risiti nyingi
+Kusoma mamia ya faili bila kuyapakia moja moja:
+
+    .venv\Scripts\python.exe tools\bulk.py --out C:\matokeo\januari "C:\risiti\januari"
+
+- Kila risiti inapata PDF yake ndani ya folda ya `--out`, na orodha ya yote iko kwenye `run.json`.
+- Ukizima kompyuta katikati, andika amri ile ile tena: inaendelea ilipoishia, na hakuna faili linalosomwa mara mbili.
+- `--look` inaonyesha imefika wapi. Faili zilizoshindikana zinaandikwa pamoja na sababu.
+- Inatumia hifadhidata yake yenyewe. Risiti zako zilizomo kwenye mfumo haziguswi.
+- Hizi ni risiti zilizosomwa, si zilizoidhinishwa. Zinazoingia kwenye ripoti ya matumizi lazima zihakikiwe na mtu.
+
 ## 7. Kupima na kuboresha usahihi kwa risiti zako
 Folda ya `testing` ina risiti halisi na majibu sahihi (`ground_truth.json`). Haipandishwi GitHub.
 
