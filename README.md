@@ -15,7 +15,7 @@ Mfumo unaosoma picha na PDF za risiti kwenye kompyuta yako (Windows), unakuacha 
 
     .venv\Scripts\python.exe tools\selftest_text.py
 
-**Usahihi uliopimwa (Desemba 2026):** hati 55 za test ambazo hazikutumika kurekebisha, zilizotengenezwa kutoka risiti 5 halisi za benki moja kwa kuzungusha, kufifisha, kubana, kukata na kuscan: field 605 kati ya 605 sahihi. Majibu ya kulinganisha yalisomwa na AI na bado hayajahakikiwa na mtu, na usahihi kwa benki nyingine au risiti halisi za duka haujapimwa.
+**Usahihi uliopimwa (Desemba 2026):** hati 55 za test ambazo hazikutumika kurekebisha, zilizotengenezwa kutoka risiti 5 halisi za benki moja kwa kuzungusha, kufifisha, kubana, kukata na kuscan: field 605 kati ya 605 sahihi. Majibu ya kulinganisha yalisomwa na AI, kisha yakathibitishwa na mwenye risiti. Usahihi kwa benki nyingine au risiti halisi za duka haujapimwa.
 
 `tools/corpus.py` na `tools/evaluate.py` hupima usahihi wa kila field kwa risiti zako mwenyewe. Risiti hizo hukaa kwenye folda ya `testing/`, ambayo haipandishwi GitHub. Risiti zilizomo kwenye `sample_receipts/` ni za kubuni.
 

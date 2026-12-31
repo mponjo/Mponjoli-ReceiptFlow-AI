@@ -159,7 +159,7 @@ def progress():
     L = ["# Maendeleo ya OCR", "", "Kila asilimia ni usahihi kamili wa field (exact match). \"Uongo\" ni asilimia ya field zote zilizojazwa vibaya.", "",
          "## Mipaka ya vipimo hivi", "",
          f"- Risiti halisi ni {len(truth)}. Hati nyingine zote ni picha hizo hizo zilizozungushwa, kupunguzwa, kufifishwa, kupigwa kwa kamera au kuwekwa kwenye PDF.",
-         f"- Majibu sahihi yaliyohakikiwa na mtu: {checked} kati ya {len(truth)}. Mengine yamesomwa na AI kwenye picha. Ukishayalinganisha na picha: `tools\\corpus.py confirm \"Jina lako\"`.",
+         f"- Majibu sahihi yaliyohakikiwa na mtu: {checked} kati ya {len(truth)}." + ("" if checked == len(truth) else " Mengine yamesomwa na AI kwenye picha. Ukishayalinganisha na picha: `tools\\corpus.py confirm \"Jina lako\"`."),
          f"- Risiti {seen} zilishaonekana wakati mfumo unatengenezwa. Kwa seti ya test, picha zilizobadilishwa pekee ndizo hazikuonekana.",
          "- Matokeo haya hayathibitishi usahihi kwa benki nyingine au risiti za duka. Ongeza risiti hizo kwenye mfumo, zihakiki, kisha endesha `tools\\corpus.py add-approved`.", ""]
     for s in ("training", "validation", "test"):
