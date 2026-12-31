@@ -191,6 +191,7 @@ DATES = [
     ("dMy", re.compile(rf"(?<!\d)(\d{{1,2}})(?:ST|ND|RD|TH)?[\s,./-]{{0,3}}({_M})[a-z]*[\s,./'-]{{0,3}}(20\d\d|19\d\d|\d\d)(?!\d)", re.I)),
     ("Mdy", re.compile(rf"(?<![A-Z])({_M})[a-z]*[\s,./-]{{0,3}}(\d{{1,2}})(?:ST|ND|RD|TH)?[\s,./'-]{{1,3}}(20\d\d|19\d\d|\d\d)(?!\d|:\d\d:)", re.I)),
     ("Mdy", re.compile(rf"(?<![A-Z])({_M})(\d\d)(\d\d)(?=\s+\d\d?:\d\d)", re.I)),
+    ("Mdy", re.compile(rf"(?<![A-Z])({_M})\W{{0,2}}([0-3]\d)\W?(\d\d)(?=\s?\([A-Z][A-Z1]{{2}}\))", re.I)),          # "Jul.24'15(Fri)18:16", the stroke lost
     ("Mdy", re.compile(rf"(?<![A-Z])({_M})[a-z]*\s(\d{{1,2}})\s\d\d?:\d\d(?::\d\d)?(?:\s?[AP]M)?(?:\s[A-Z]{{3,4}})?\s(20\d\d)(?!\d)", re.I)),          # 'Sat Feb 11 13:16:47 2017'
     ("num", re.compile(r"(?<=DATE)(?P<s>\W{0,3})(\d\d)[/-]?(\d\d)[/-]?(20[0-4]\d)(?!\d)", re.I)),          # 'Date: 0803/2018'
 ]
@@ -200,12 +201,35 @@ NOT_DATE = re.compile(r"\b(EXP(IRY|IRES)?|VALID|DUE|BEFORE|RETURN|BIRTH|DOB|EFFE
 DATE_LABEL = re.compile(r"^\W*D[AEO]T[EC]\W*$|\b(?:INVOICE|INV\.?|BILL(?:ING)?|STATEMENT|RECEIPT|ISSUE|ORDER|SALE|TRANS\w*|DOC\w*)\s*(?:DATE|DT)\b|\bDATE\s*(?:OF|ISSUED)\b", re.I)
 
 
+WEEKDAYS = [set(x.split()) for x in ("MON MONDAY LUNDI LUNES DILLUNS JUMATATU LUNEDI", "TUE TUES TUESDAY MARDI MARTES DIMARTS JUMANNE MARTEDI", "WED WEDNESDAY MERCREDI MIERCOLES DIMECRES JUMATANO MERCOLEDI",
+            "THU THUR THURS THURSDAY JEUDI JUEVES DIJOUS ALHAMISI GIOVEDI", "FRI FRIDAY VENDREDI VIERNES DIVENDRES IJUMAA VENERDI", "SAT SATURDAY SAMEDI SABADO DISSABTE JUMAMOSI SABATO", "SUN SUNDAY DIMANCHE DOMINGO DIUMENGE JUMAPILI DOMENICA")]
+WEEKDAY = re.compile(r"(?<![A-Za-z])(" + "|".join(sorted((n for s in WEEKDAYS for n in s), key=len, reverse=True)) + r")(?![A-Za-z])", re.I)
+
+
 def which_order(text, currency):
     """Is 03/09/2018 the 3rd of September or the 9th of March? Another date on the same paper that allows one reading only decides; else the country."""
     pairs = [(int(a), int(b)) for a, b in re.findall(r"(?<!\d)(\d{1,2})[-/](\d{1,2})[-/](?:19|20)?\d\d(?!\d)", text)]
     m, d = sum(b > 12 >= a for a, b in pairs), sum(a > 12 >= b for a, b in pairs)
     if m != d:
         return m > d
+    named = set()                                                  # "Jul05'17" and further down 7-5-17: the same day
+    for kind, p in DATES:
+        for x in p.finditer(text) if kind in ("dMy", "Mdy") else ():
+            g = [v for v in x.groups() if v]
+            mo, d = (g[1], g[0]) if kind == "dMy" else (g[0], g[1])
+            named.add((MONTHS[mo.upper()], int(d), int(g[2]) % 100))
+    for a, b, y in re.findall(r"(?<!\d)(\d{1,2})[-/](\d{1,2})[-/]((?:20)?\d\d)(?!\d)", text) if named else ():
+        one, two = (int(a), int(b), int(y) % 100) in named, (int(b), int(a), int(y) % 100) in named
+        if one != two:
+            return one
+    for line in text.split("\n"):                                 # 'Tuesday 06-09-2016': the 6th of September was a Tuesday, the 9th of June a Thursday
+        if (w := WEEKDAY.search(line)) and (m := re.search(r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.]((?:20)?\d\d)(?!\d)", line)):
+            a, b, y = int(m[1]), int(m[2]), 2000 + int(m[3]) % 100
+            if a != b and a <= 12 and b <= 12:
+                day = next(i for i, names in enumerate(WEEKDAYS) if w[1].upper() in names)
+                one, two = date(y, a, b).weekday() == day, date(y, b, a).weekday() == day
+                if one != two:
+                    return one
     codes = re.findall(r"\d{8,}", re.sub(r"(?<=\d)-(?=\d{3,})", "", text))
     for a, b, y in {(int(a), int(b), y[-2:]) for a, b, y in re.findall(r"(?<!\d)(\d{1,2})[-/](\d{1,2})[-/]((?:20)?\d\d)(?!\d)", text)}:          # 'Slip No. 1251112-0020' beside 12/11/2025: the 12th of November
         one, two = (any(f"{y}{m:02d}{d:02d}" in c[:10] for c in codes) for m, d in ((a, b), (b, a)))
@@ -228,7 +252,7 @@ def all_dates(rows, month_first):
     for i, r in enumerate(rows):
         t = re.sub(r"(?<=\d)[oO](?=\d|/|-)|(?<=[/-])[oO](?=\d)", "0", r.text)
         t = re.sub(r"(\d\d:[0-5]\d:[0-5]\d)(?=\d{1,2}/\d{1,2}/\d\d)", r"\1 ", t)                                           # '19:51:5910/11/2018'
-        t = re.sub(r"(?<=[\d/-])[lI|](?=[\d/-])", "1", t)
+        t = re.sub(r"\bJ(u|U)1(?=[ .]?\d)", r"J\1l", re.sub(r"(?<=[\d/-])[lI|](?=[\d/-])", "1", t))
         seen = set()
         for kind, rx in DATES:
             for m in rx.finditer(t):
@@ -334,13 +358,13 @@ def rx(p):
 
 T = r"(?:T[O0Q]T[AI4]L|TOT[A-Z]{1,2}L|TO[IT1L]TAL)"
 SUBTOTAL = rx(rf"\bSOUS\W?\s?TOT\w*|\bSUB\s?[-_.:/]?\s?(?:{T}|TTL|TT[I1L])|\bMDSE ST\b|\bS/{T}|\bSUBT[O0]\w*|\bNET SALES?\b|{T}\s*\(?\s*(?:EXCL|BEFORE|WITHOUT|W/O)|\bTAXABLE (?:VALUE|AMOUNT|AMT)|\bGROSS (?:{T}|AMT|AMOUNT)|\bFOOD {T}|(?<!\d )(?<!\d)\bITEM ?{T}|MERCHANDISE")
-TAXES = rx(r"\bT\.?P\.?S\b(?!\W*:?\W*\d{6})|\bT\.?V\.?[QO]\b(?!\W*:?\W*\d{6})|\b(?:SERVICE ?TAX|SALES? ?TAX|TAX(?:ES)?|TX|VAT|GST|HST|PST|QST|CGST|SGST|IGST|TVA|LEVY)\b(?!\s*(?:INVOICE|REG|ID|NO\b|#|NUMBER|PAYER|OFFICE|DATE|CODE|EXEMPT))|\b(?:TAX|GST|VAT)\d?\b")
+TAXES = rx(r"\bT\.?P\.?S\b(?!\W*:?\W*\d{6})|\bT\.?V\.?[QO]\b(?!\W*:?\W*\d{6})|^\W*(?:CITY|STATE|COUNTY|LOCAL)\W*[$]?\d+\.\d\d\W*$|\b(?:SERVICE ?TAX|SALES? ?TAX|TAX(?:ES)?|TX|VAT|GST|HST|PST|QST|CGST|SGST|IGST|TVA|LEVY)\b(?!\s*(?:INVOICE|REG|ID|NO\b|#|NUMBER|PAYER|OFFICE|DATE|CODE|EXEMPT))|\b(?:TAX|GST|VAT)\d?\b")
 BAD_TOTAL = rx(rf"\b(?:SAVINGS?|SAVED|ITEMS?|QTY|QUANTITY|POINTS?|DISCOUNTS?|DISC|TAX(?:ES)?(?! ?INCL)|GST(?! ?INCL)|VAT(?! ?INCL)|REWARDS?|UNITS?|PCS|PIECES|COUNT|NUMBER OF|SOLD|COVERS|GUESTS?|WEIGHT|LIT(?:ER|RE)S?|GALLONS?|VOLUME|HOURS?|MILES|YTD|NIGHTS|EXCL\w*|W/O|BEFORE|TIPS?|SERVICE|SAVE)\b")
 GRAND = rx(rf"\bGRAND\s?{T}|\b{T}\s*(?:AMOUNT|AMT|DUE|PAYABLE|PAYMENTS?|TO PAY|INCL\w*|\(?INC|SALES?|CHARGED?|CHARGES|PRICE|COST|BILL|RM|USD|CAD|SGD|AUD|PAID|INVOICE|ORDER|WITH|AFTER|NETT?|ROUNDED|FARE)\b"
            rf"|\b(?:AMOUNT|AMT|BALANCE|PAYMENT|{T})\s*(?:DUE|PAYABLE|PAID|TO PAY|OWING|OWED|CHARGED)\b|^(?:\S{{2,4}} )?\S{{4,10}} DUE\b(?! ?DATE| ON| BY| UPON)|\b(?:NET|NETT|INVOICE|ORDER|BILL|CHECK|CHIT|ROUNDED|FINAL|SALES?|TICKET|FOLIO|FUEL|AMOUNT)\s*[-:]?\s*{T}\b|\bNETT?\s*(?:AMOUNT|AMT|PAYABLE|BILL)\b|\bPLEASE PAY\b|\bNETT? TO PAY\b|\bBILL (?:AMOUNT|AMT)\b|\bCHARGE (?:AMOUNT|AMT)\b|\bPAY THIS AMOUNT\b")
 TOPMOST = rx(rf"\bGRAND\s?{T}|\b{T} (?:BALANCE|AMOUNT) (?:DUE|PAYABLE)\b")
 PLAIN = rx(rf"(?<![A-Z]){T}\b|(?<![A-Z])TOTAL|\bTTL\b|\bTOTL\b|^\W*TOT\b(?=\W)|^\W*TL\b(?=\W)")
-SECOND = rx(r"\bBAL(?:ANCE)?\b|\bFUEL ?SALES?\b|\bSALE(?:\s*AMOUNT|\s*AMT)?\b|\bAM(?:OUN)?T\.?\b|\bCHARGE\b|\bINVOICE\s*:(?=\s*[$£€])|(?<![A-Z])DUE\b(?! ?DATE| ?ON| ?BY| ?UPON)")
+SECOND = rx(r"\bMDSE\b(?! ST)|\bBAL(?:ANCE)?\b|\bFUEL ?SALES?\b|\bSALE(?:\s*AMOUNT|\s*AMT)?\b|\bAM(?:OUN)?T\.?\b|\bCHARGE\b|\bINVOICE\s*:(?=\s*[$£€])|(?<![A-Z])DUE\b(?! ?DATE| ?ON| ?BY| ?UPON)")
 PAYING = rx(r"\b(?:VISA|MASTER\s?CARD|M/?C\b|AMEX|AMERICAN EXPRESS|DISCOVER|DEBIT|CREDIT|INTERAC|EFTPOS|EFT|NETS|PAYPAL|APPLE PAY|CARD|BANK ?CARD|CHECK|CHEQUE|GIFT ?CARD|E-?GIFT|VMCD|TENDER(?:ED)?|PAID|PAYMENT|UPI|PAYNOW|GRABPAY|ALIPAY|E-?WALLET)\b")
 CASH = rx(r"\bCONTANT[EI]\b|\bEFECTIVO\b|\bESP[EÈ]CES\b|\bCASH\b(?!\s*(?:BACK|IER|BILL|SALE|RECEIPT|MEMO|INVOICE|DISC))|\bTENDER(?:ED)?\b|\bAMOUNT RECEIVED\b|\bRECEIVED\b")
 CHANGE = rx(r"^\W*(?:RESTO|CAMBIO|RENDU)\b|^\W*CG\b|\bCH(?:AN|N)GE?\b(?:\s*DUE)?|\bCASH ?BACK\b|\bBAL(?:ANCE)? ?(?:RETURN|REFUND)")
@@ -495,6 +519,8 @@ def money_rows(rows, wide=False):
             continue
         if heading and role == "total":
             strength = 2
+        if role == "total" and strength == 2 and not figures(t) and len(r.cells) >= 4 and not re.search(r"\d", t):                      # 'Code  Desc  Qty  RM  D%  Amt'
+            continue
         if role in ("paying", "cash", "total") and not figures(t) and len(r.cells) >= 4 and COLUMNS.search(t):                      # 'Date  Department  Charge  Credit  Balance': the top of an account
             continue
         if role in ("paying", "cash") and len(words(t)) >= 9:                                                                       # a sentence: 'and $2.00 (Sat.) credit to my account'
@@ -549,6 +575,8 @@ PAID_IN = rx(r"\b(?:AMEX|VISA|MASTER\s?CARD|DISCOVER|PAYMENT|DEPOSIT|CASH|CHECK|
 def running_balance(rows):
     """An account whose last column is the balance so far: every line adds its charge to the balance of the line before. Returns the sum of the
     charges, less those taken back. A deposit paid at the beginning makes the balance start below zero."""
+    if sum(bool(re.match(r"\W*\d{1,2}\W?(?:[-/]|[A-Z]{3})", r.text, re.I)) for r in rows) < 3:                       # goods with a price and an amount look the same, but have no dates
+        return None
     total = last = n = 0
     charged = Counter()
     for r in rows:
@@ -556,6 +584,10 @@ def running_balance(rows):
         if len(fs) < 2:
             continue
         a, b = fs[-2], fs[-1]
+        if len(fs) >= 3 and fs[-3] * fs[-2] == 0 and b == last + fs[-3] - fs[-2] and (n or a or fs[-3]):               # charge, credit and balance, each in its column
+            c = fs[-3]
+            total, last, n = total + c, b, n + 1
+            continue
         if not n:
             if a != b or not a or (a < 0 and not PAID_IN.search(r.text)):
                 continue
@@ -595,7 +627,16 @@ def ledger(rows):
                 return abs(v)
         else:
             total, n = total + v, n + 1
-    return total if n >= 3 and total == paid else None                             # paid on arrival, charged day by day
+    if n >= 3 and total == paid:                                                    # paid on arrival, charged day by day
+        return total
+    charges = []                                                                    # '08/16 PARTDAY 176.00', '08/16 RTXXMPT ADJ 34.32 AD', and under them the sum alone
+    for r in rows:
+        fs = [f for f in figures(r.text) if f.dec]
+        if re.match(r"\W*\d\d?[-/]\d\d?\b", r.text) and len(fs) == 1:
+            charges.append(-abs(fs[0].v) if fs[0].v < 0 or re.search(r"\bADJ\b|\bCREDIT\b|\bCR\W*$|\bAD\W*$", r.text) else fs[0].v)
+        elif len(charges) >= 4 and len(fs) == 1 and (letters(r.text) < 3 or re.search(r"\b(?:SETTLED|TOTAL|BALANCE|DUE)\b", r.text, re.I)) and fs[0].v == sum(charges) > 0:
+            return fs[0].v
+    return None
 
 
 def near(a, b, tol=0):
@@ -671,6 +712,9 @@ def settle_money(rows, items_sum=None, wide=False):
         for i in range(len(pos) - 1):
             tax_sums[pos[i] + pos[i + 1]] = 2
     extras = {0}
+    for i, _, _ in m["service"]:
+        if (p := re.search(r"(?<![\d.])(\d{1,2}(?:\.\d+)?)\s?%", rows[i].text)) and subs and 1 <= float(p[1]) <= 25:
+            extras.add(round(subs[-1] * float(p[1]) / 100))
     for k in ("service", "delivery", "tip", "rounding"):
         for v in val(k):
             extras |= {e + v for e in extras}
@@ -772,7 +816,7 @@ def settle_money(rows, items_sum=None, wide=False):
             if 0 < abs(v - v0) <= 5 and v in {a - abs(b) for a in cash + pays for b in change}:
                 ranked.insert(0, (v, [ranked[0][1][0], ranked[0][1][1] | {"cash-change"}, ranked[0][1][2]]))
                 break
-    if not ranked and subs and max(subs) == max(everything, default=0) and (everything[max(subs)] >= 2 or max(subs) in (items_sum, goods_sum(rows))):          # 'Subtotals 912.76', nothing larger, and printed more than once
+    if not ranked and subs and max(subs) == max((v for v in everything if v < 50 * max(subs)), default=0) and (everything[max(subs)] >= 2 or max(subs) in (items_sum, goods_sum(rows))):          # 'Subtotals 912.76', nothing larger, and printed more than once
         ranked = [(max(subs), [1.0, {"only figure"}, 0])]
     if not ranked:                                               # one money figure on the whole page: nothing else can be the amount
         lone = {f.v for r in rows for f in figures(r.text) if (f.dec and (f.v >= 10000 or f.sym)) or (f.sym and f.v >= 10000)}
@@ -911,7 +955,7 @@ def find_number(rows):
 
 
 # ---------------------------------------------------------------- who sold it
-ADDRESS = rx(r"\b(?:BLDG|BUILDING|STREET|ST|ROAD|RD|AVE(?:NUE)?|BLVD|BOULEVARD|DRIVE|DR|LANE|LN|HWY|HIGHWAY|SUITE|STE|FLOOR|FLR|LEVEL|UNIT|P\.?[O0]\.? ?B[O0]X|JALAN|JLN|TAMAN|LOT|PKWY|PARKWAY|PLAZA DR|NO\.\s?\d)\b|\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b|\b[A-Z]{2}[.,]?\s?\d{5}\b|\b(?:SINGAPORE|[A-Z]{4,}\s?-)\s?\d{6}\b|,\s?[A-Z]{4,} \d{5}\b|[a-z]{3,}\s?[,.]\s?[A-Z]\s?[A-Z]\.?$")
+ADDRESS = rx(r"\b(?:BLDG|BUILDING|STREET|ST|ROAD|RD|AVE(?:NUE)?|BLVD|BOULEVARD|DRIVE|DR|LANE|LN|HWY|HIGHWAY|SUITE|STE|FLOOR|FLR|LEVEL|UNIT|P\.?[O0]\.? ?B[O0]X|JALAN|JLN|TAMAN|LOT|SHOP\s?(?:NO\.?\s?)?\d+\w*|G/F|\d+/F|PKWY|PARKWAY|PLAZA DR|NO\.\s?\d)\b|\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b|\b[A-Z]{2}[.,]?\s?\d{5}\b|\b(?:SINGAPORE|[A-Z]{4,}\s?-)\s?\d{6}\b|,\s?[A-Z]{4,} \d{5}\b|[a-z]{3,}\s?[,.]\s?[A-Z]\s?[A-Z]\.?$")
 HEAD_NO = rx(r"^\W*(?:WELC\w{2,5}(?: TO| YOU)?|(?:(?:GALLONS?|LIT(?:ER|RE)S?|FUEL|TOTAL|PUMP|PRODUCT|PRICE|VOLUME|AMOUNT|GRADE)\W*){2,}|(?:STORE|REG|TRANS|TILL)\W{1,3}\d+.*|.*\bREC'?D\b.*|RECEIVED|PAID|(?:OH )?THANK.*|.*COME AGAIN.*|SHOPPING|TRANSACTION RECORD|X{5,}.*|(?:DUPLICATE\W*)+|(?:RE)?PRINT(?!(?:ING|ERS?)\b)(?!.*\b(?:SDN|LTD|INC|LLC|CO|ENTERPRISE)\b).*|FISCAL.*|LEGAL.*|TAX INVOICE.*|(?:\w+ ){0,2}INVOICES?|INVOICE.*|RECEIPT|(?:CUSTOMER|MERCHANT|STORE|GUEST|MEMBER) COPY|CASH (?:BILL|SALE|RECEIPT|MEMO|INVOICE)|SALES? (?:RECEIPT|SLIP|INVOICE|DRAFT)|ORIGINAL|DUPL\w*|COPY|SOLD (?:TO|BY)|BILL TO.*|SHIP TO.*|GUEST (?:CHECK|FOLIO|RECEIPT|NAME).*|FOLIO.*|BILL|STATEMENT.*|.*PREAUTH RECEIPT.*|"
              r"OFFICIAL RECEIPT|RETAIL INVOICE|SIMPLIFIED.*|PAGE.*|TO GO|DINE.?IN|DINING(?: ?\w{1,4})?|TAKE.?OUT|ORDER.*|CHECK.*|TABLE.*|SERVER.*|CASHIER.*|DATE.*|TIME.*|TEL.*|PHONE.*|FAX.*|WWW.*|HTTP.*|HOW DID WE DO.*|VALUED CUSTOMER.*|SALE|PAID.*|YOUR (?:RECEIPT|ORDER|GUEST|BILL|MONTHLY).*|DELIVERY.*|DESCRIPTION.*|SELLER|FROM|THE|A|TO|PURCHASE.*|FUEL|GAS|AUTH|.*\bBAL(?:ANCE)?\b.*|RESTAURANT|HOTEL|CAFE|SHOP|STORE|(?:STORE|SHOP|CASHIER|GUEST|TERMINAL|MERCHANT) (?:ID|NO|NUMBER|#).*|"
              r"REMIT(?:TANCE)?(?: ADDRESS| TO)?|(?:SEND )?PAYMENTS?(?: TO)?|BILLING.*|MAIN|ACCOUNT.*|PROPERTY|ADVERTISER.*|PRODUCT.*|ESTIMATE.*|AGENCY.*|SALES (?:OFFICE|REGION).*|LINE|RECEIVED.*|ATTACHMENT.*|\(?SUPPLEMENT.*|CASE NO.*|TO STAFF.*|ATTN.*|ATTENTION.*|SERVICE (?:ADDRESS|PERIOD).*|AMOUNT.*|TOTAL.*|DUE.*|CLIENT.*|CUSTOMER.*|TERMS.*|TASK.*|PLEASE.*|TRUE COPY.*|CREDIT (?:NOTE|MEMO).*|MEMBER.*|OPEN \d.*|HOURS.*|MON\b.*|ORIGIN\w*|FOR .{12,}|RE\b.*|WEB)\W*$")
@@ -938,9 +982,11 @@ DETAIL = rx(r"^\W*(?:(?:QTY|QUANTITY|PRICE|SUB\W?TOTAL|AMOUNT|ITEMS?|DESCRIPTION
             r"|^\W*(?:TBL|TABLE|COUNTER|SEAT|STAFF|GUESTS?|COVERS?)\W*\d|^\W*(?:\w+ )?(?:ACCT|ACCOUNT)\W*(?:#|$)|^\W*(?:(?:OPENED|P?RINTED|CREATED|SERVED|PREPARED|CLOSED) BY|SUGGESTED|POSTED|OPERATED BY|HAVE A (?:\w+ )?DAY|WEB ?SITE|E-?MAIL|GSTI?N|BOOKING REF\w*|NO SERVER|BOOKING (?:COMPLETE|CONFIRM\w*)|RECEIPT DETAILS?|APPROVED|CANCELL?ED|ENTERED|VALIDATION|SALES ?(?:CONSULTANT|PERSON|MAN|REP|RECEIPT|SLIP|INVOICE)|TRANSACTION (?:ID|RECEIPT|DETAILS)|ITEMS ORDERED|CUSTOMER (?:BILLING|RECEIPT)|YOU|YOUR|EXCELLENCE|EAT.?IN|DINE.?IN|TAKE.?(?:OUT|AWAY)|TO.?GO)\b"
             r"|^\W*(?:MON|TUE|WED|THU|FRI|SAT|SUN)[A-Z]*\W+[A-Z]{3,9}\W+\d|\b(?:SUMMARY AND RECEIPT|ORDER SUMMARY|SURVEY|BACK OF RECEIPT|YOUR CHANCE|TO WIN|EXPERIENCE AND|SATISFACTION|SONDAGE|YOUR NEXT|NEXT PURCHASE|FROM PURCHASE|GET A FREE|FREE GIFT|SHARE YOUR|TELL US|FEEDBACK|LOG.?ON TO)\b")
 PAYEE = rx(r"\b(?:REMIT(?:TANCE)? (?:TO|ADDRESS)|REMIT PAYMENTS? TO|SEND PAYMENTS? TO|PAYABLE TO|(?:MAIL|MAKE) PAYMENTS? TO|IN FAVOU?R OF|PLEASE REMIT TO|(?:RESTAURANT|MERCHANT|STORE|SHOP|SELLER)(?:'?S)? NAME|(?:SHOPPING|DINING|STAYING|RENTING|ORDERING|BUYING|BOOKING|EATING) (?:AT|WITH|FROM))\b\W*")
-BUYER = rx(r"\b(?:BILL(?:ED)? TO|SOLD TO|SHIP(?:PED)? TO|BILLING ADDRESS|CUSTOMER|ATTN|ATTENTION|TO:|CLIENT|SHIPPED TO|SERVICE ADDRESS|BILL-TO|ADVERTISER(?! (?:CODE|REF))|AGENCY(?! (?:CODE|REF)))\b\W*|^TO\W*$")
+BUYER = rx(r"\b(?:BILL(?:ED)? TO|SOLD TO|SHIP(?:PED)? TO|BILLING ADDRESS|CUSTOMER(?! ?(?:RECEIPT|COPY|SERVICE|CARE|INVOICE))|ATTN|ATTENTION|TO:|CLIENT|SHIPPED TO|SERVICE ADDRESS|BILL-TO|ADVERTISER(?! (?:CODE|REF))|AGENCY(?! (?:CODE|REF)))\b\W*|^TO\W*$")
 
 
+CHAIN = rx(r"^\W*(?:MARRIOTT|HILTON|CHOICE(?: HOTELS)?|WYNDHAM|IHG|HYATT|BEST WESTERN|ACCOR|EXTENDED(?: STAY)?(?: AMERICA)?|HILTON HONORS|A LUXURY COLLECTION HOTEL|INTERCONTINENTAL HOTELS GROUP)\W*$")
+LODGING = rx(r"\b(?:INN|SUITES?|HOTEL|COURTYARD|RESIDENCE|ESA|FAIRFIELD|HAMPTON|LODGE|RESORT|MOTEL|SLEEP|HOUSE|SPRINGHILL|TOWNEPLACE|DOUBLETREE|GARDEN)\b")
 LABEL_ONLY = rx(r"^\W*(?:(?:RECEIPT|INVOICE|BILL|CHECK|ORDER|FOLIO|TABLE|SLIP|TICKET|TRANS(?:ACTION)?|ACCOUNT|GUEST|ROOM|CASHIER|RENTAL|DOCUMENT|REFERENCE|CONFIRMATION|TERMINAL)\W*)+(?:N[O0]|NUMBER|#|DETAILS?|DATE|NAME|INFORMATION)?\W*$")
 
 
@@ -1003,7 +1049,7 @@ def find_vendor(rows):
             if n < 3 or n < 0.4 * len(t.replace(" ", "")) or HEAD_NO.match(t) or r.c < 0.55 or re.search(r":\s*$", g) or LABEL_ONLY.match(t):
                 continue
             k = key(t)
-            s = 5.0 - 0.75 * n_seen - 3.0 * bool(ADDRESS.search(t)) - 2.5 * bool(re.match(r"\d", t)) - 2.0 * bool(re.search(r"[@]|\.COM|WWW|\d{3}[-. )]\d{3,4}", t, re.I))
+            s = 5.0 - 0.75 * n_seen - 3.0 * bool(ADDRESS.search(t)) - 2.5 * bool(re.match(r"\d", t)) - 2.5 * bool(re.match(r"\d{3,5} [A-Z].* [A-Z]{2}$", t)) - 2.0 * bool(re.search(r"[@]|\.COM|WWW|\d{3}[-. )]\d{3,4}", t, re.I))
             conf = sum(x["c"] * len(x["t"]) for x in cells) / max(1, sum(len(x["t"]) for x in cells))
             s -= 10 * max(0, 0.93 - conf) + 1.0 * (n < 4) + 2.5 * bool(re.search(r"(?<![A-Za-z\d])\d[a-z]{1,3}\b(?<!st)(?<!nd)(?<!rd)(?<!th)", t)) + 3.0 * bool(re.match(r"(?:an?|the) [A-Z]\w+ (?:company|corporation|business)$", g.strip()))
             trade = bool(TRADE.search(t))
@@ -1011,7 +1057,7 @@ def find_vendor(rows):
             s -= 5.0 * bool(DETAIL.search(t)) + 4.0 * (" " not in t and n >= 5 and SequenceMatcher(None, t.upper(), "WELCOME").ratio() > 0.8)
             s += 2.0 * (n_seen == 0 and i <= 2 and bool(ADDRESS.search(t)) and not trade and not re.search(r"\d", t))              # 'Delancey Street' at the very top is the name of the house
             s += 1.5 * (trade or bool(COMPANY.search(t))) * (not re.match(r"\d{3}", t)) + 0.8 * bool(COMPANY.search(t)) + 2.0 * (trade and bool(ADDRESS.search(t)) and not re.match(r"\W*\d", t) and n_seen == 0)
-            s -= 2.0 * bool(re.search(r"\b(REG|GST|TIN|CO\. REG|LICEN[CS]E|MANAGER|CASHIER|STORE\s*#?\s*\d|TERMINAL|PUMP)\b", t, re.I)) + 3.0 * bool(re.search(r"\b(?:ID|NO|NUMBER|#)\s*[:.]", t, re.I) and re.search(r"\d{3}", t))
+            s -= 2.0 * bool(re.search(r"\b(REG|GST|TIN|CO\. REG|LICEN[CS]E|MANAGER|CASHIER|STORE\s*#?\s*\d|TERMINAL|PUMP)\b", t, re.I)) + 3.0 * bool(re.search(r"\b(?:ID|NO|NUMBER|#)\s*[:.]", t, re.I) and re.search(r"\d{3}|ID\s*:\s*\d", t))
             stem = re.sub(r"(sdnbhd|inc|ltd|llc|limited|company|corp|pvtltd)$", "", k)
             sure = any((len(stem) >= 4 and stem in d) or (len(stem) >= 4 and stem.startswith(d)) or (len(d) >= 5 and d in stem) or (len(stem) >= 4 and SequenceMatcher(None, stem, d).ratio() > 0.8) for d in sites)
             sure2 = any(len(stem) >= 4 and (stem in q or (len(q) >= 5 and q in stem) or SequenceMatcher(None, stem, q).ratio() > 0.8) for q in pay)
@@ -1053,11 +1099,16 @@ def find_vendor(rows):
     c.sort(key=lambda x: (x[0], x[1]), reverse=True)
     if len(c) > 1 and sum(key(c[0][2]) in f for f in flat) == 1 and len(key(c[0][2])) >= 6:              # the sign was misread by a letter, and the same name stands in ordinary print: 'PAPPADEAUY', 'Pappadeaux Seafood Kitchen'
         k0 = key(c[0][2])
-        for x in c[1:4]:
+        lower = [(5.0, -i, clean_name(r.text)) for i, r in enumerate(rows) if i > 2 and len(r.cells) == 1 and r.c > 0.95 and len(r.text) < 50]
+        for x in c[1:4] + lower:
             k1 = key(x[2])[:len(k0)]
-            if x[0] > 4 and k1 != k0 and SequenceMatcher(None, k0, k1).ratio() >= 0.85 and sum(k1 in f for f in flat) >= 2:
+            if x[0] > 4 and k1 != k0 and SequenceMatcher(None, k0, k1).ratio() >= (0.85 if x in c else 0.9) and (sum(k1 in f for f in flat) >= 2 or x not in c):
                 c.insert(0, x)
                 break
+    if c and (CHAIN.match(c[0][2]) or letters(c[0][2]) <= 4 and any(SequenceMatcher(None, key(c[0][2]), key(x[2].split()[0])).ratio() > 0.6 for x in c[1:3] if len(x[2].split()) > 1)):          # the sign of the chain, and under it the house itself; 'NGA' above 'IGA LEFEBVRE'
+        house = next((x for x in c[1:] if x[0] > 1.0 and not CHAIN.match(x[2]) and (LODGING.search(x[2]) if CHAIN.match(c[0][2]) else len(x[2].split()) > 1 and x[0] > 3)), None)
+        if house:
+            c.insert(0, (c[0][0],) + house[1:])
     names = list(dict.fromkeys(x[2] for x in c))
     return (names[0] if names and c[0][0] >= 2.0 else None), names[:3], (c[0][0] if c else 0.0)          # below that it was never right: the person is offered the names instead
 

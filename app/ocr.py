@@ -430,7 +430,7 @@ def _where(rows, field, value):
     return sorted(out, key=lambda x: -x[0]["c"])[:3] if field == "receipt_no" else out[:3]
 
 
-DATE_LIKE = re.compile(r"\d{1,2}\s?[-/.]\s?\d{1,2}\s?[-/.]\s?\d{2,4}|\bDATE\W{0,3}\d|\d{1,2}[ -]?[A-Z]{3}[ -]?\d{2,4}", re.I)
+DATE_LIKE = re.compile(r"\b(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\W{1,2}\w{1,2}\W{1,2}20\d\d\b|\b\d\d.?\d\d.?20[0-4]\d\s+\d\d:\d\d|\d{1,2}\s?[-/.]\s?\d{1,2}\s?[-/.]\s?\d{2,4}|\bDATE\W{0,3}\d|\d{1,2}[ -]?[A-Z]{3}[ -]?\d{2,4}", re.I)
 
 
 def seek(res, rows, again):

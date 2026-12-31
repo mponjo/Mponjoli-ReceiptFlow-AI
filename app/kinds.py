@@ -36,6 +36,9 @@ def print_width(rows, w):
 def classify(rows, shape=(1, 1)):
     text = unicodedata.normalize("NFKD", "\n".join(r.text for r in rows)).encode("ascii", "ignore").decode()
     s = {k: sum(w * min(2, 1 + 0.4 * (len(p.findall(text)) - 1)) for w, p in v if p.search(text)) for k, v in TERMS.items()}
+    said = [m[0] for _, p in TERMS["fuel"] for m in p.finditer(text)]
+    if said and all(re.fullmatch(r"/\s?L", x, re.I) for x in said) and not re.search(r"(?:[$£€]|RM|RS|TSH|SH)\.?\s?/\s?L", text, re.I):
+        s["fuel"] *= 0.4                                        # '/L' alone stands on many papers
     learned = {k: 0.0 for k in KINDS}
     for t in tokens(text):
         if t in _w["words"]:
