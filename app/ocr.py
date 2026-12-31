@@ -345,7 +345,10 @@ def from_rows(rows, shape):
     conf, sugg, flags = {}, {}, []
     strong = proof & {"paid", "cash-change", "sum", "items", "litres x price"}
     if f["amount"] is not None:
-        if strong:
+        if "corrected" in proof:                     # one digit was misread, the other figures of the paper prove the right one: a person should still look
+            conf["amount"] = "medium"
+            flags.append("read_twice_amount")
+        elif strong:
             conf["amount"] = "high" if len(strong) > 1 or "label" in proof else "medium"
         elif "label" in proof:
             conf["amount"] = "medium"
@@ -427,11 +430,37 @@ def _where(rows, field, value):
     return sorted(out, key=lambda x: -x[0]["c"])[:3] if field == "receipt_no" else out[:3]
 
 
+DATE_LIKE = re.compile(r"\d{1,2}\s?[-/.]\s?\d{1,2}\s?[-/.]\s?\d{2,4}|\bDATE\W{0,3}\d|\d{1,2}[ -]?[A-Z]{3}[ -]?\d{2,4}", re.I)
+
+
+def seek(res, rows, again):
+    """No date was found, but something printed looks like one ('23/25/15'): it is read again from new pictures.
+    It is taken when two of those readings give the same day, and a person is asked to look."""
+    f = res["fields"]
+    if f["date"] or res["category"] == "transfer":
+        return
+    first = printed.which_order(res["text"], f["currency"])
+    found, looked = Counter(), 0
+    for r in rows:
+        for c in r.cells:
+            if "q" in c and looked < 3 and DATE_LIKE.search(c["t"]) and not printed.NOT_DATE.search(r.text):
+                looked += 1
+                days = [max(got)[2] for t in again(c, getattr(r, "page", 1)) if t and (got := printed.all_dates(printed.prepare([_as_row(t)]), first))]
+                found.update(days)
+    if found:
+        day, n = found.most_common(1)[0]
+        if n >= 2 and len(found) == 1:
+            f["date"], res["confidence"]["date"] = day, "medium"
+        res["suggestions"]["date"] = [d for d in found if d != f["date"]][:3]
+        res["flags"].append("read_twice_date")
+
+
 def confirm(res, rows, again):
     """Reads the date, the number and the amounts a second time, each from new pictures of the same print and with another reader.
     again(cell, page) -> [text, ...]. When the readings differ the field is marked uncertain, and the other reading is offered to the person."""
     f, conf, sugg, flags = res["fields"], res["confidence"], res["suggestions"], res["flags"]
     votes = {}
+    seek(res, rows, again)
     for k in LOOK_TWICE:
         v = f.get(k)
         if v in (None, "", 0):
