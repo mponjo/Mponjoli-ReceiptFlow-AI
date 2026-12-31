@@ -188,7 +188,7 @@ def read_page(img):
     tall = sum(1 for p in found if len(p["t"]) >= 3 and p["h"] > 1.5 * np.linalg.norm(p["r"] - p["l"]) or abs(p["r"][1] - p["l"][1]) > abs(p["r"][0] - p["l"][0]))
     sure = float(np.mean([p["c"] for p in found])) if found else 0
     turns = 0
-    if len(found) >= 3 and (tall > len(found) / 2 or sure < 0.72):
+    if len(found) >= 3 and (tall > len(found) / 2 or sure < 0.84):
         best = quality(found) * (0.5 if tall > len(found) / 2 else 1.0)
         for k in ((1, 3) if tall > len(found) / 2 else (2,)):
             other = pieces(np.ascontiguousarray(np.rot90(arr, k)))
