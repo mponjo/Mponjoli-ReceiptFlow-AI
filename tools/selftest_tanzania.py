@@ -18,14 +18,14 @@ def ask(q, got, want):
     print(f"  {'YES' if got == want else 'NO '}  {q}" + ("" if got == want else f"   got {got!r}, expected {want!r}"))
 
 
-def paper(*lines):
+def paper(*lines, pitch=30.0):
     """Rows of a till roll; '|' separates what is printed at the left and at the right."""
     rows = []
     for i, line in enumerate(lines):
         cells, x = [], 20.0
         for t in (s.strip() for s in line.split("|")):
             w = 11.0 * len(t)
-            cells.append(dict(t=t, l=np.array([x, 30.0 * i]), r=np.array([x + w, 30.0 * i]), h=20.0, c=0.98))
+            cells.append(dict(t=t, l=np.array([x, pitch * i]), r=np.array([x + w, pitch * i]), h=20.0, c=0.98))
             x = max(x + w + 60, 420.0)
         rows.append(layout.Row(cells))
     d = ocr.understand(rows, (30 * len(lines) + 40, 640))
@@ -120,5 +120,17 @@ check("the agent who received is no amount", paper("KIELELEZO AIRLINES", "Date:2
 check("the day the offer ends does not turn the date round", paper("KIELELEZO STORE", "LEXINGTON, KY 40503", "01/05/2015 05:41 PM EXPIRES 04/05/15", "TOP | $5.00", "TOTAL | $5.00"), date="2015-01-05")
 check("a comma in the sign", paper("Kielelezo, Cafe", "15700 Uhuru Blvd", "OMELETE | 25.98", "TOTAL DUE | 25.98"), vendor="Kielelezo, Cafe")
 check("the number of the car wash", paper("KIELELEZO WASH", "04/06/2015 Mon 12:12 PM", "GREETER: Chuck | CTN:665660", "Wash | 14.00", "TOTAL | 14.00"), receipt_no="665660")
+check("coupons handed over are no cash", paper("KIELELEZO FOODS", "TOMATO | 21.15", "2% FOOD TAX | .34", "6.75% NONFOOD TAX | .27", "**** BALANCE DUE | 21.76", "CHANGE | .00", "COUPONS TENDERED 1.36", "You saved $ 1.36 using your MVP Card!"), amount=2176)
+check("money sent abroad", paper("KIELELEZO MARKET 1044", "Transfer Amount: 400.00 USD", "Transfer Fees: +9.50 USD", "Transfer Taxes: +0.00 USD", "Total: 409.50 USD", "Transfer Amount: 400.00 USD", "Other Fees: -0.00 USD", "Total to Recipient: 400.00 USD"), amount=40950, subtotal=40000)
+check("bread taken back", paper("KIELELEZO BAKERIES SDN BHD", "TAX INVOICE / ADJUSTMENT NOTE", "BREAD | 2.78 | -16.34", "Total 0% supplies: | -16.34", "BUN | 0.72 | 9.36", "Total 6% supplies (excl. GST): | 9.36", "GST. | 0.56", "Total 6% supplies (Inc. GST): | 9.92", "Total 0% supplies: | -16.34", "Total Payable: | -6.42"), amount=-642)
+check("who stood at the till is no seller", paper("RECEIPT No. | 0000119665/1", "Cashier | Mingo", "Suckling Pig | 378.00", "TOTAL | 378.00"), vendor=None)
+check("the survey tells the house", paper("BUY ONE GET ONE FREE QUARTER POUNDER", "Go to www.mcdvoice.com within 7 days", "MFY SIDE 1 KVS Order 23", "MEAL | 2.99", "TOTAL | 2.99"), vendor="McDonald's", receipt_no="23")
+check("a copy printed after the guest left", paper("KIELELEZO HOTEL", "05/09/2024", "Arrival | 04/08/2024", "Departure 04/11/2024", "ROOM | 101.99", "TOTAL | 101.99", "BILOXI, MS 39530"), date="2024-04-11")
+check("a gratuity guide is American", paper("KIELELEZO FACTORY", "NATHAN 19:53 04/07/18", "Pasta | 22.00", "TOTAL: | 22.00", "Suggested Gratuity:", "22% | 4.84"), date="2018-04-07")
+check("thanks for visiting", paper("Uhuru Market", "Kielelezo,Shop No.17, Ravindra Nagar,", "Slip: 0070002000008761", "TART | 595.00", "Total | 595.00", "THANKS FOR VISITING Kielelezo"), vendor="Kielelezo", receipt_no="0070002000008761")
+check("nights taken off the account again", paper("KIELELEZO HOTEL", "Nov 22, 2019 | Phone Charge | $1.00", "Nov 22, 2019 | Phone Tax | $0.06", "Nov 22, 2019 | Room Rent | $59.99", "Nov 22, 2019 | State Room Tax | $3.60", "Nov 22, 2019 | Room Rent - Guest Satisfaction | -$59.99", "Nov 22, 2019 | State Room Tax - Guest Satisfaction | -$3.60", "Nov 24, 2019 | AMEX-1049 | $1.06", "Folio Balance | $0.00"), amount=106)
+check("labels below their figures", paper("KIELELEZO OFFICE", "WEBCAM", "74.99", "097855074355 | 74.99", "SUBTOTAL", "Standard Tax 8.85% | 6.63", "$81.62", "TOTAL", pitch=26.0), amount=8162, subtotal=7499, vat=663)
+check("a well-known hotel inside its bill", paper("Room Number | 1214", "Arrival Date | 16/02/2022", "Departure Date | 17/02/2022", "Number of Adults and Children | 2/0", "DOUBLETREE BY HILTON KIELELEZO 17/02/2022 | Tax Date", "Total | 4,300.00"), vendor="DOUBLETREE BY HILTON KIELELEZO")
+check("the name under the total", paper("149-06 Uhuru Ave", "Order #: 31274 | Dine In", "SOUP | 49.60", "TOTAL: | $49.60", "KIELELEZO TOFU HOUSE"), vendor="KIELELEZO TOFU HOUSE")
 check("nothing is invented", paper("DUKA LA MFANO", "TAREHE: 14/11/2026", "SUKARI", "JUMLA", "ASANTE"), amount=None, receipt_no=None)
 sys.exit(1 if bad else print("  All YES"))
