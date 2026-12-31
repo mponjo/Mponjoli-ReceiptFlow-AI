@@ -347,7 +347,7 @@ def from_rows(rows, shape):
             conf["amount"] = "high" if len(strong) > 1 or "label" in proof else "medium"
         elif "label" in proof:
             conf["amount"] = "medium"
-        elif "only figure" in proof:
+        elif "only figure" in proof or "same as subtotal" in proof:
             conf["amount"] = "medium"
             flags.append("amount_without_label")
         else:                                        # only a weak label and nothing that supports it

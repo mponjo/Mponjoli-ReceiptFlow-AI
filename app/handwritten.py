@@ -67,6 +67,11 @@ def extract(rows, shape):
         if d["fields"][k]:
             sugg[k] = [d["fields"][k]] + [x for x in d["candidates"].get(k, []) if x != d["fields"][k]][:2]
     clean = [re.sub(r"[.·…_]{2,}|(?<!\d)[.·](?=\s?\d{1,2}[/-])", " ", r.text) for r in rows]                       # the dotted line under the writing
+    for r in rows:                                                             # written over a dotted line: 'Tarehe: .21/6./.2026'
+        if m := re.search(r"\b(?:TAREHE|DATE)\W*(\d[\d./\s·…_]{5,24}\d)", r.text, re.I):
+            written = re.sub(r"/+", "/", re.sub(r"[.\s·…_]", "", m[1]))
+            if re.fullmatch(r"\d{1,2}/\d{1,2}/(?:20)?\d\d", written) and (day := mobile.day_of("Tarehe: " + written)):
+                sugg["date"] = [day[2]]
     if not sugg.get("date") and (day := mobile.day_of("\n".join(clean))):
         sugg["date"] = [day[2]]
     if not sugg.get("receipt_no"):
@@ -80,7 +85,7 @@ def extract(rows, shape):
     # amounts: the last figure of each line, and the figure beside the word for the total
     lines, total = [], []
     for r in rows:
-        ms = [m for m in NUMBER.finditer(r.text)]
+        ms = [m for m in NUMBER.finditer(re.sub(r"(?<=,\d{3})[1Il|]\s?=", "/=", r.text))]                          # '18,0001=' is 18,000/=
         ms = [m for m in ms if whole(m) > 0]
         if not ms:
             continue

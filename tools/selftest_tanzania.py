@@ -1,0 +1,59 @@
+"""Printed receipts as they look in Tanzania: Swahili labels, whole shillings, EFD receipts, litres. The receipts are made up;
+this proves the rules for text that was read correctly, not the reading accuracy.
+Usage: .venv\\Scripts\\python.exe tools\\selftest_tanzania.py"""
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app import layout, ocr
+
+bad = 0
+
+
+def ask(q, got, want):
+    global bad
+    bad += got != want
+    print(f"  {'YES' if got == want else 'NO '}  {q}" + ("" if got == want else f"   got {got!r}, expected {want!r}"))
+
+
+def paper(*lines):
+    """Rows of a till roll; '|' separates what is printed at the left and at the right."""
+    rows = []
+    for i, line in enumerate(lines):
+        cells, x = [], 20.0
+        for t in (s.strip() for s in line.split("|")):
+            w = 11.0 * len(t)
+            cells.append(dict(t=t, l=np.array([x, 30.0 * i]), r=np.array([x + w, 30.0 * i]), h=20.0, c=0.98))
+            x = max(x + w + 60, 420.0)
+        rows.append(layout.Row(cells))
+    d = ocr.understand(rows, (30 * len(lines) + 40, 640))
+    return dict(d["fields"], kind=d["category"], hint=(d["suggestions"].get("amount") or [None])[0], flags=d["flags"], **{f"x_{k}": v for k, v in d["extra"].items()})
+
+
+def check(title, got, **want):
+    for k, v in want.items():
+        ask(f"{title}: {k}", got.get(k), v)
+
+
+for text, want in {"JUMLA | 24,500/=": 2450000, "JUMLA: TSH. 24,500/=": 2450000, "TOTAL Tsh.24,500": 2450000, "JUMLA KUU | 1,250,000": 125000000, "Jumla ya kulipa Tshs 24,500/-": 2450000, "JUMLA 24.500/=": 2450000,
+                   "TOTAL TZS 118,000.00": 11800000, "KIASI KINACHOLIPWA | Sh.7,000": 700000}.items():
+    ask(f"amount in '{text}'", paper("DUKA LA MFANO", "TAREHE: 14/11/2026", text)["amount"], want)
+
+check("Swahili shop", paper("DUKA LA MFANO", "S.L.P. 12 DODOMA", "TIN: 100-200-300", "RISITI NA: 00562", "TAREHE: 03/12/2026", "SUKARI 2KG | 6,000", "MCHELE 5KG | 14,000", "MAFUTA YA KUPIKIA | 4,500", "JUMLA | 24,500/=", "TASLIMU | 30,000", "CHENJI | 5,500", "ASANTE KARIBU TENA"),
+      kind="shop", vendor="DUKA LA MFANO", receipt_no="00562", date="2026-12-03", amount=2450000, currency="TZS", description="SUKARI 2KG, MCHELE 5KG, MAFUTA YA KUPIKIA", x_change=550000, x_cash=3000000, x_payment="Cash", flags=[])
+check("wholesale shop", paper("KIELELEZO DUKA LA JUMLA NA REJAREJA", "ANKARA NA. 4471", "Tarehe 21-10-2026  Saa 09:15", "SABUNI | 10 x 1,200 | 12,000", "UNGA 25KG | 2 x 38,000 | 76,000", "JUMLA NDOGO | 88,000", "PUNGUZO | 3,000", "JUMLA KUU | 85,000"),
+      vendor="KIELELEZO DUKA LA JUMLA NA REJAREJA", receipt_no="4471", date="2026-10-21", amount=8500000, x_time="09:15", x_discount=300000)
+check("EFD receipt", paper("*** START OF LEGAL RECEIPT ***", "KIELELEZO MINI SUPERMARKET", "P.O BOX 99 MWANZA", "TIN: 100-200-300", "VRN: 40-012345-A", "UIN: 09TZ000000", "TAX OFFICE: TAX OFFICE MWANZA", "RECEIPT NUMBER: 7731", "Z NUMBER: 77/20261114", "RECEIPT DATE: 14-11-2026 | TIME: 13:20:44",
+      "BREAD | 1,500.00", "MILK | 2,000.00", "TOTAL EXCL TAX: | 2,966.10", "TAX A-18.00% | 533.90", "TOTAL TAX: | 533.90", "TOTAL INCL TAX: | 3,500.00", "CASH | 5,000.00", "CHANGE | 1,500.00", "RECEIPT VERIFICATION CODE", "9D2C7A7731", "*** END OF LEGAL RECEIPT ***"),
+      kind="shop", vendor="KIELELEZO MINI SUPERMARKET", receipt_no="7731", date="2026-11-14", amount=350000, subtotal=296610, vat=53390, currency="TZS", x_time="13:20")
+fuel = paper("MFANO FILLING STATION", "KITUO CHA MAFUTA", "RISITI NO. 88120", "PAMPU 2 | DIZELI", "LITA | 42.735", "BEI KWA LITA | 2,808", "JUMLA TSHS | 120,000", "TAREHE 2026-11-02 18:04")
+check("fuel in shillings", fuel, kind="fuel", vendor="MFANO FILLING STATION", receipt_no="88120", date="2026-11-02", amount=12000000, currency="TZS")
+f = fuel.get("x_fuel") or {}
+ask("fuel in shillings: litres, price and pump", (f.get("volume"), f.get("unit_price"), f.get("proved"), f.get("pump"), f.get("fuel_type")), (42.735, 2808.0, True, "2", "DIESEL"))
+check("Swahili restaurant", paper("KARIBU MGAHAWA WA KIELELEZO", "SIMU: 0700 000 000", "MEZA: 6", "Tarehe: 05/12/2026", "WALI KUKU | 2 | 16,000", "CHAI | 2 | 2,000", "JUMLA | 18,000", "IMELIPWA | 20,000", "CHENJI | 2,000"),
+      kind="hospitality", vendor="MGAHAWA WA KIELELEZO", date="2026-12-05", amount=1800000, x_change=200000)
+check("hotel that charges in dollars", paper("KIELELEZO SAFARI HOTEL", "ARUSHA", "FOLIO NO 5521", "DATE 09-12-2026", "ROOM 12 | 2 NIGHTS | $240.00", "TOTAL | $240.00", "VISA | $240.00"), amount=24000, currency="USD")
+check("nothing is invented", paper("DUKA LA MFANO", "TAREHE: 14/11/2026", "SUKARI", "JUMLA", "ASANTE"), amount=None, receipt_no=None)
+sys.exit(1 if bad else print("  All YES"))

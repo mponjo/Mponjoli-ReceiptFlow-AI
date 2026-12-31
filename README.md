@@ -17,6 +17,7 @@ Mfumo unaosoma picha na PDF za risiti kwenye kompyuta yako (Windows), unakuacha 
     .venv\Scripts\python.exe tools\selftest.py
     .venv\Scripts\python.exe tools\selftest_transfer.py
     .venv\Scripts\python.exe tools\selftest_text.py
+    .venv\Scripts\python.exe tools\selftest_tanzania.py
 
 **Usahihi uliopimwa (Desemba 2026):** hati 55 za test ambazo hazikutumika kurekebisha, zilizotengenezwa kutoka risiti 5 halisi za benki moja kwa kuzungusha, kufifisha, kubana, kukata na kuscan: field 605 kati ya 605 sahihi. Majibu ya kulinganisha yalisomwa na AI, kisha yakathibitishwa na mwenye risiti. Usahihi kwa benki nyingine au risiti halisi za duka haujapimwa.
 

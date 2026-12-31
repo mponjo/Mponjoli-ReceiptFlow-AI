@@ -60,6 +60,7 @@ Baada ya START.bat kufanya kazi mara moja, fungua Command Prompt kwenye folda hi
     .venv\Scripts\python.exe tools\selftest.py
     .venv\Scripts\python.exe tools\selftest_transfer.py
     .venv\Scripts\python.exe tools\selftest_text.py
+    .venv\Scripts\python.exe tools\selftest_tanzania.py
 
 Inatumia risiti za kubuni kwenye folda ya muda, na inajibu YES/NO. Data yako haiguswi.
 
